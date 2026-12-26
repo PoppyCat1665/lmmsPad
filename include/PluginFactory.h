@@ -44,13 +44,15 @@ namespace lmms
 class LMMS_EXPORT PluginFactory
 {
 public:
+	using InstantiationHook = Plugin* (*)(Model*, void*);
+
 	struct PluginInfo
 	{
 		QString name() const;
 		QFileInfo file;
 		std::shared_ptr<QLibrary> library = nullptr;
 		Plugin::Descriptor* descriptor = nullptr;
-		Plugin::InstantiationHook instantiationHook = nullptr;
+		InstantiationHook instantiationHook = nullptr;
 
 		bool isNull() const { return !library && !instantiationHook; }
 	};
@@ -60,7 +62,7 @@ public:
 	PluginFactory();
 	~PluginFactory() = default;
 
-	static void registerStaticPlugin(Plugin::Descriptor* descriptor, Plugin::InstantiationHook hook);
+	static void registerStaticPlugin(Plugin::Descriptor* descriptor, InstantiationHook hook);
 
 	static void setupSearchPaths();
 	static QList<QRegularExpression> getExcludePatterns(const char* envVar);

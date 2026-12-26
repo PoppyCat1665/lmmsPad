@@ -142,14 +142,14 @@ QString PluginFactory::errorString(QString pluginName) const
 }
 
 namespace {
-std::vector<std::pair<Plugin::Descriptor*, Plugin::InstantiationHook>>& staticPluginRegistry()
+std::vector<std::pair<Plugin::Descriptor*, PluginFactory::InstantiationHook>>& staticPluginRegistry()
 {
-	static std::vector<std::pair<Plugin::Descriptor*, Plugin::InstantiationHook>> registry;
+	static std::vector<std::pair<Plugin::Descriptor*, PluginFactory::InstantiationHook>> registry;
 	return registry;
 }
 } // namespace
 
-void PluginFactory::registerStaticPlugin(Plugin::Descriptor* descriptor, Plugin::InstantiationHook hook)
+void PluginFactory::registerStaticPlugin(Plugin::Descriptor* descriptor, PluginFactory::InstantiationHook hook)
 {
 	if (!descriptor || !hook) { return; }
 	for (const auto& entry : staticPluginRegistry())
