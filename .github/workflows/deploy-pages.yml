@@ -55,8 +55,8 @@ jobs:
         uses: jurplel/install-qt-action@v4
         with:
           version: ${{ env.QT_VERSION }}
-          host: linux
-          target: desktop
+          host: all_os
+          target: wasm
           arch: wasm_singlethread
           dir: ${{ runner.temp }}/qt-wasm
           set-env: false
@@ -71,8 +71,8 @@ jobs:
 
       - name: Build LMMS WebAssembly bundle
         env:
-          QT6_HOST_PATH: ${{ runner.temp }}/qt-host/${{ env.QT_VERSION }}/gcc_64
-          QT6_WASM_DIR: ${{ runner.temp }}/qt-wasm/${{ env.QT_VERSION }}/wasm_singlethread
+          QT6_HOST_PATH: ${{ runner.temp }}/qt-host/Qt/${{ env.QT_VERSION }}/gcc_64
+          QT6_WASM_DIR: ${{ runner.temp }}/qt-wasm/Qt/${{ env.QT_VERSION }}/wasm_singlethread
         run: |
           chmod +x ./build-wasm.sh
           ./build-wasm.sh
