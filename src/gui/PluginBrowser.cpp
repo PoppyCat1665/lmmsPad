@@ -309,8 +309,12 @@ void PluginDescWidget::openInNewInstrumentTrack(QString value)
 {
 	TrackContainer* tc = Engine::getSong();
 	auto it = dynamic_cast<InstrumentTrack*>(Track::create(Track::Type::Instrument, tc));
+#if defined(__EMSCRIPTEN__) && !defined(__EMSCRIPTEN_PTHREADS__)
+	it->loadInstrument(value, nullptr, true);
+#else
 	auto ilt = new InstrumentLoaderThread(this, it, value);
 	ilt->start();
+#endif
 }
 
 

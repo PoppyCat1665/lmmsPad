@@ -410,8 +410,12 @@ void TrackContainerView::dropEvent( QDropEvent * _de )
 	if( type == "instrument" )
 	{
 		auto it = dynamic_cast<InstrumentTrack*>(Track::create(Track::Type::Instrument, m_tc));
+#if defined(__EMSCRIPTEN__) && !defined(__EMSCRIPTEN_PTHREADS__)
+		it->loadInstrument(value, nullptr, true);
+#else
 		auto ilt = new InstrumentLoaderThread(this, it, value);
 		ilt->start();
+#endif
 		//it->toggledInstrumentTrackButton( true );
 		_de->accept();
 	}

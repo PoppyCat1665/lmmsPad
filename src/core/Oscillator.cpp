@@ -309,7 +309,7 @@ void Oscillator::generateWaveTables()
 // TODO: Mingw compilers currently do not support std::thread. There are some 3rd-party workarounds available,
 // but since threading is not essential in this case, it is easier and more reliable to simply generate
 // the wavetables serially. Remove the the check and #else branch once std::thread is well supported.
-#if !defined(__MINGW32__) && !defined(__MINGW64__)
+#if !defined(__MINGW32__) && !defined(__MINGW64__) && !(defined(__EMSCRIPTEN__) && !defined(__EMSCRIPTEN_PTHREADS__))
 	std::thread sawThread(simpleGen, WaveShape::Saw, generateSawWaveTable);
 	std::thread squareThread(simpleGen, WaveShape::Square, generateSquareWaveTable);
 	std::thread triangleThread(simpleGen, WaveShape::Triangle, generateTriangleWaveTable);
