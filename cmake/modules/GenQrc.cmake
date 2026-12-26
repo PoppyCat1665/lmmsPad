@@ -56,9 +56,14 @@ function(add_gen_qrc RCC_OUT QRC_NAME)
 	# Additionally, `qt5_add_resources` adds unnecessary dependencies for
 	# generated QRC files, which can cause dependency cycles with some
 	# generators. See issue #6177.
+	set(EXTRA_RCC_ARGS)
+	if(LMMS_BUILD_EMSCRIPTEN)
+		list(APPEND EXTRA_RCC_ARGS --no-zstd)
+	endif()
 	add_custom_command(
 		OUTPUT "${CPP_FILE}"
 		COMMAND Qt${QT_VERSION_MAJOR}::rcc
+			${EXTRA_RCC_ARGS}
 			--name "${RESOURCE_NAME}"
 			--output "${CPP_FILE}"
 			"${QRC_FILE}"
