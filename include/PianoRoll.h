@@ -44,6 +44,9 @@ class QPushButton;
 class QScrollBar;
 class QMenu;
 class QToolButton;
+#if defined(__EMSCRIPTEN__) || defined(LMMS_TOUCH_UI)
+class QTimer;
+#endif
 
 namespace lmms
 {
@@ -187,6 +190,9 @@ protected:
 	void wheelEvent( QWheelEvent * we ) override;
 	void focusOutEvent( QFocusEvent * ) override;
 	void focusInEvent( QFocusEvent * ) override;
+#if defined(__EMSCRIPTEN__) || defined(LMMS_TOUCH_UI)
+	bool event( QEvent * e ) override;
+#endif
 
 	void drawNoteRect( QPainter & p, int x, int y,
 					int  width, const Note * n, const QColor & noteCol, const QColor & noteTextColor,
@@ -515,6 +521,16 @@ private:
 
 	StepRecorderWidget m_stepRecorderWidget;
 	StepRecorder m_stepRecorder;
+
+#if defined(__EMSCRIPTEN__) || defined(LMMS_TOUCH_UI)
+	bool m_twoFingerPanning = false;
+	QPointF m_touchLastMidpoint;
+	qreal m_touchLastDistance = 0.0;
+	qreal m_touchVertAccum = 0.0;
+	QPointF m_touchStartPos;
+	bool m_touchLongPressFired = false;
+	QTimer* m_touchLongPressTimer = nullptr;
+#endif
 
 	// qproperty fields
 	QColor m_barLineColor;

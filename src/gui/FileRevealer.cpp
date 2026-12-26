@@ -27,7 +27,9 @@
 #include <QDesktopServices>
 #include <QDebug>
 #include <QDir>
+#ifndef __EMSCRIPTEN__
 #include <QProcess>
+#endif
 #include <QString>
 #include <QRegularExpression>
 #include <QUrl>
@@ -42,7 +44,10 @@ const QString& FileRevealer::getDefaultFileManager()
 {
 	static std::optional<QString> fileManagerCache;
 	if (fileManagerCache.has_value()) { return fileManagerCache.value(); }
-#if defined(LMMS_BUILD_WIN32)
+#if defined(__EMSCRIPTEN__)
+	fileManagerCache = QString();
+	return fileManagerCache.value();
+#elif defined(LMMS_BUILD_WIN32)
 	fileManagerCache = "explorer";
 #elif defined(LMMS_BUILD_APPLE)
 	fileManagerCache = "open";
@@ -108,9 +113,13 @@ const QString& FileRevealer::getDefaultFileManager()
 
 void FileRevealer::openDir(const QFileInfo item)
 {
+#ifdef __EMSCRIPTEN__
+	Q_UNUSED(item);
+#else
 	QString nativePath = QDir::toNativeSeparators(item.canonicalFilePath());
 
 	QProcess::startDetached(getDefaultFileManager(), {nativePath});
+#endif
 }
 
 const QStringList& FileRevealer::getSelectCommand()
@@ -118,6 +127,11 @@ const QStringList& FileRevealer::getSelectCommand()
 	static std::optional<QStringList> selectCommandCache;
 
 	if (selectCommandCache.has_value()) { return selectCommandCache.value(); }
+
+#ifdef __EMSCRIPTEN__
+	selectCommandCache = QStringList{};
+	return selectCommandCache.value();
+#endif
 
 	static const std::map<QString, QStringList> argMap = {
 		{"open", {"-R"}},
@@ -153,6 +167,9 @@ const QStringList& FileRevealer::getSelectCommand()
 
 void FileRevealer::reveal(const QFileInfo item)
 {
+#ifdef __EMSCRIPTEN__
+	Q_UNUSED(item);
+#else
 	// Sets selectCommandCache, canSelect
 	const QStringList& selectCommand = getSelectCommand();
 	if (!s_canSelect)
@@ -168,16 +185,23 @@ void FileRevealer::reveal(const QFileInfo item)
 
 	params << path;
 	QProcess::startDetached(getDefaultFileManager(), params);
+#endif
 }
 
 bool FileRevealer::supportsArg(const QString& command, const QString& arg)
 {
+#ifdef __EMSCRIPTEN__
+	Q_UNUSED(command);
+	Q_UNUSED(arg);
+	return false;
+#else
 	QProcess process;
 	process.start(command, {"--help"});
 	process.waitForFinished(3000);
 
 	QString output = process.readAllStandardOutput() + process.readAllStandardError();
 	return output.contains(arg);
+#endif
 }
 
 } // namespace lmms::gui

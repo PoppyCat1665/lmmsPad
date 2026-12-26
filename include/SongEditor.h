@@ -169,6 +169,14 @@ private:
 	int m_rubberbandPixelsPerBar; //!< Pixels per bar when selection starts
 	bool m_selectRegion;
 
+#if defined(__EMSCRIPTEN__) || defined(LMMS_TOUCH_UI)
+	bool event(QEvent* e) override;
+	bool m_twoFingerPanning = false;
+	QPointF m_touchLastMidpoint;
+	qreal m_touchLastDistance = 0.0;
+	qreal m_touchVertAccum = 0.0;
+#endif
+
 	friend class SongEditorWindow;
 
 signals:

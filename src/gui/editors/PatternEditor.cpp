@@ -27,6 +27,10 @@
 #include <QAction>
 #include <QDomElement>
 #include <QVBoxLayout>
+#if defined(__EMSCRIPTEN__) || defined(LMMS_TOUCH_UI)
+#include <QScrollBar>
+#include <QTouchEvent>
+#endif
 
 #include "ClipView.h"
 #include "ComboBox.h"
@@ -70,7 +74,70 @@ PatternEditor::PatternEditor(PatternStore* ps) :
 
 	setFocusPolicy(Qt::StrongFocus);
 	setFocus();
+#if defined(__EMSCRIPTEN__) || defined(LMMS_TOUCH_UI)
+	setAttribute(Qt::WA_AcceptTouchEvents, true);
+#endif
 }
+
+#if defined(__EMSCRIPTEN__) || defined(LMMS_TOUCH_UI)
+bool PatternEditor::event(QEvent* e)
+{
+	switch (e->type())
+	{
+	case QEvent::TouchBegin:
+	case QEvent::TouchUpdate:
+	{
+		auto* te = static_cast<QTouchEvent*>(e);
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+		const auto& pts = te->points();
+#else
+		const auto& pts = te->touchPoints();
+#endif
+		if (pts.size() >= 2)
+		{
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+			const QPointF p0 = pts.at(0).position();
+			const QPointF p1 = pts.at(1).position();
+#else
+			const QPointF p0 = pts.at(0).pos();
+			const QPointF p1 = pts.at(1).pos();
+#endif
+			const QPointF mid = (p0 + p1) * 0.5;
+			if (!m_twoFingerPanning)
+			{
+				m_twoFingerPanning = true;
+				m_touchLastMidpoint = mid;
+			}
+			else
+			{
+				const qreal dy = mid.y() - m_touchLastMidpoint.y();
+				m_touchLastMidpoint = mid;
+				if (auto* vbar = contentWidget()->verticalScrollBar())
+				{
+					vbar->setValue(vbar->value() - qRound(dy));
+				}
+			}
+			te->accept();
+			return true;
+		}
+		m_twoFingerPanning = false;
+		break;
+	}
+	case QEvent::TouchEnd:
+	case QEvent::TouchCancel:
+		if (m_twoFingerPanning)
+		{
+			m_twoFingerPanning = false;
+			e->accept();
+			return true;
+		}
+		break;
+	default:
+		break;
+	}
+	return TrackContainerView::event(e);
+}
+#endif
 
 
 

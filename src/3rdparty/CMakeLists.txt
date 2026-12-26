@@ -30,7 +30,7 @@ target_compile_definitions(ringbuffer PRIVATE lmmsobjs_EXPORTS)
 # Enable MLOCK support for ringbuffer if available
 INCLUDE(CheckIncludeFiles)
 CHECK_INCLUDE_FILES(sys/mman.h HAVE_SYS_MMAN)
-IF(HAVE_SYS_MMAN AND NOT CMAKE_SYSTEM_NAME MATCHES "Haiku")
+IF(HAVE_SYS_MMAN AND NOT CMAKE_SYSTEM_NAME MATCHES "Haiku" AND NOT LMMS_BUILD_EMSCRIPTEN)
     SET(USE_MLOCK ON)
 ELSE()
     SET(USE_MLOCK OFF)

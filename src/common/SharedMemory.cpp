@@ -35,7 +35,11 @@
 #	include <unistd.h>
 #endif
 
-#if _POSIX_SHARED_MEMORY_OBJECTS > 0 || defined(LMMS_BUILD_APPLE)
+#if defined(__EMSCRIPTEN__)
+#	include <cstddef>
+#	include <stdexcept>
+#	include <vector>
+#elif _POSIX_SHARED_MEMORY_OBJECTS > 0 || defined(LMMS_BUILD_APPLE)
 #	include <sys/mman.h>
 #	include <sys/stat.h>
 #	include <fcntl.h>
@@ -59,7 +63,38 @@ struct Header
 
 } // namespace
 
-#if _POSIX_SHARED_MEMORY_OBJECTS > 0 || defined(LMMS_BUILD_APPLE)
+#if defined(__EMSCRIPTEN__)
+
+class SharedMemoryImpl
+{
+public:
+	SharedMemoryImpl(const std::string&, bool, bool)
+	{
+		throw std::runtime_error("Shared memory attach not supported in WebAssembly");
+	}
+
+	SharedMemoryImpl(const std::string&, std::size_t size, bool, bool isArray)
+		: m_buffer(size)
+		, m_arraySize(isArray ? size : 0)
+	{
+	}
+
+	SharedMemoryImpl(const SharedMemoryImpl&) = delete;
+	auto operator=(const SharedMemoryImpl&) -> SharedMemoryImpl& = delete;
+
+	auto get() const noexcept -> void*
+	{
+		return const_cast<std::byte*>(m_buffer.data());
+	}
+
+	auto arraySize() const noexcept -> std::size_t { return m_arraySize; }
+
+private:
+	std::vector<std::byte> m_buffer;
+	std::size_t m_arraySize = 0;
+};
+
+#elif _POSIX_SHARED_MEMORY_OBJECTS > 0 || defined(LMMS_BUILD_APPLE)
 
 namespace {
 

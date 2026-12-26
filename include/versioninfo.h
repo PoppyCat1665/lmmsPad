@@ -30,6 +30,8 @@ constexpr const char* LMMS_BUILDCONF_MACHINE = "riscv64";
 constexpr const char* LMMS_BUILDCONF_MACHINE = "ppc";
 #elif defined(LMMS_HOST_PPC64)
 constexpr const char* LMMS_BUILDCONF_MACHINE = "ppc64";
+#elif defined(LMMS_HOST_WASM)
+constexpr const char* LMMS_BUILDCONF_MACHINE = "wasm32";
 #else
 constexpr const char* LMMS_BUILDCONF_MACHINE = "unknown processor";
 #endif
@@ -48,6 +50,8 @@ constexpr const char* LMMS_BUILDCONF_PLATFORM = "win32";
 constexpr const char* LMMS_BUILDCONF_PLATFORM = "Haiku";
 #elif defined(LMMS_BUILD_CYGWIN)
 constexpr const char* LMMS_BUILDCONF_PLATFORM = "Cygwin";
+#elif defined(LMMS_BUILD_EMSCRIPTEN)
+constexpr const char* LMMS_BUILDCONF_PLATFORM = "WebAssembly";
 #else
 constexpr const char* LMMS_BUILDCONF_PLATFORM = "unknown platform";
 #endif

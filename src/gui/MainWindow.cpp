@@ -467,6 +467,10 @@ void MainWindow::finalize()
 	m_toolBarLayout->addWidget( project_notes_window, 1, 7 );
 	m_toolBarLayout->setColumnStretch( 100, 1 );
 
+#ifdef __EMSCRIPTEN__
+	// Avoid blocking nested exec() dialogs during startup in single-threaded WASM.
+	ConfigManager::inst()->setValue("app", "configured", "1");
+#else
 	// setup-dialog opened before?
 	if( !ConfigManager::inst()->value( "app", "configured" ).toInt() )
 	{
@@ -488,6 +492,7 @@ void MainWindow::finalize()
 		SetupDialog sd( SetupDialog::ConfigTab::AudioSettings );
 		sd.exec();
 	}
+#endif
 
 	// Add editor subwindows
 	addWindowedWidget(getGUI()->automationEditor());

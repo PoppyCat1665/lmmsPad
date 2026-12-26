@@ -141,11 +141,86 @@ QString PluginFactory::errorString(QString pluginName) const
 	return m_errors.value(pluginName, notfound);
 }
 
+namespace {
+std::vector<std::pair<Plugin::Descriptor*, Plugin::InstantiationHook>>& staticPluginRegistry()
+{
+	static std::vector<std::pair<Plugin::Descriptor*, Plugin::InstantiationHook>> registry;
+	return registry;
+}
+} // namespace
+
+void PluginFactory::registerStaticPlugin(Plugin::Descriptor* descriptor, Plugin::InstantiationHook hook)
+{
+	if (!descriptor || !hook) { return; }
+	for (const auto& entry : staticPluginRegistry())
+	{
+		if (entry.first == descriptor) { return; }
+	}
+	staticPluginRegistry().emplace_back(descriptor, hook);
+}
+
 void PluginFactory::discoverPlugins()
 {
 	DescriptorMap descriptors;
 	PluginInfoList pluginInfos;
 	m_pluginByExt.clear();
+
+	auto addSupportedFileTypes =
+		[this](QString supportedFileTypes,
+			const PluginInfo& info,
+			const Plugin::Descriptor::SubPluginFeatures::Key* key = nullptr)
+	{
+		if (!supportedFileTypes.isNull())
+		{
+			for (const QString& ext : supportedFileTypes.split(','))
+			{
+				PluginInfoAndKey infoAndKey;
+				infoAndKey.info = info;
+				infoAndKey.key = key
+					? *key
+					: Plugin::Descriptor::SubPluginFeatures::Key();
+				m_pluginByExt.insert(ext, infoAndKey);
+			}
+		}
+	};
+
+#ifdef __EMSCRIPTEN__
+	static bool s_staticPluginsInitialized = false;
+	if (!s_staticPluginsInitialized)
+	{
+		s_staticPluginsInitialized = true;
+		registerAllStaticPlugins();
+	}
+
+	for (const auto& [pluginDescriptor, hook] : staticPluginRegistry())
+	{
+		PluginInfo info;
+		info.descriptor = pluginDescriptor;
+		info.instantiationHook = hook;
+		pluginInfos << info;
+
+		if (info.descriptor->supportedFileTypes)
+			addSupportedFileTypes(QString(info.descriptor->supportedFileTypes), info);
+
+		if (info.descriptor->subPluginFeatures)
+		{
+			Plugin::Descriptor::SubPluginFeatures::KeyList subPluginKeys;
+			info.descriptor->subPluginFeatures->listSubPluginKeys(
+				info.descriptor,
+				subPluginKeys);
+			for (const Plugin::Descriptor::SubPluginFeatures::Key& key : subPluginKeys)
+			{
+				addSupportedFileTypes(key.additionalFileExtensions(), info, &key);
+			}
+		}
+
+		descriptors.insert(info.descriptor->type, info.descriptor);
+	}
+
+	m_pluginInfos = pluginInfos;
+	m_descriptors = descriptors;
+	return;
+#endif
 
 	QSet<QFileInfo> files;
 	for (const QString& searchPath : QDir::searchPaths("plugins"))
@@ -198,27 +273,6 @@ void PluginFactory::discoverPlugins()
 			info.library = library;
 			info.descriptor = pluginDescriptor;
 			pluginInfos << info;
-
-			auto addSupportedFileTypes =
-				[this](QString supportedFileTypes,
-					const PluginInfo& info,
-					const Plugin::Descriptor::SubPluginFeatures::Key* key = nullptr)
-			{
-				if(!supportedFileTypes.isNull())
-				{
-					for (const QString& ext : supportedFileTypes.split(','))
-					{
-						//qDebug() << "Plugin " << info.name()
-						//	<< "supports" << ext;
-						PluginInfoAndKey infoAndKey;
-						infoAndKey.info = info;
-						infoAndKey.key = key
-							? *key
-							: Plugin::Descriptor::SubPluginFeatures::Key();
-						m_pluginByExt.insert(ext, infoAndKey);
-					}
-				}
-			};
 
 			if (info.descriptor->supportedFileTypes)
 				addSupportedFileTypes(QString(info.descriptor->supportedFileTypes), info);

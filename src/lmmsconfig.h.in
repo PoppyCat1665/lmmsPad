@@ -6,6 +6,7 @@
 #cmakedefine LMMS_BUILD_FREEBSD
 #cmakedefine LMMS_BUILD_HAIKU
 #cmakedefine LMMS_BUILD_CYGWIN
+#cmakedefine LMMS_BUILD_EMSCRIPTEN
 
 #cmakedefine LMMS_HOST_X86
 #cmakedefine LMMS_HOST_X86_64
@@ -15,6 +16,7 @@
 #cmakedefine LMMS_HOST_RISCV64
 #cmakedefine LMMS_HOST_PPC32
 #cmakedefine LMMS_HOST_PPC64
+#cmakedefine LMMS_HOST_WASM
 
 #cmakedefine LMMS_HAVE_ALSA
 #cmakedefine LMMS_HAVE_FLUIDSYNTH

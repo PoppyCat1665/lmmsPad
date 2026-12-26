@@ -92,6 +92,12 @@ GuiApplication::GuiApplication()
 	createSocketNotifier();
 
 	// prompt the user to create the LMMS working directory (e.g. ~/Documents/lmms) if it doesn't exist
+#ifdef __EMSCRIPTEN__
+	if (!ConfigManager::inst()->hasWorkingDir())
+	{
+		ConfigManager::inst()->createWorkingDir();
+	}
+#else
 	if ( !ConfigManager::inst()->hasWorkingDir() &&
 		QMessageBox::question( nullptr,
 				tr( "Working directory" ),
@@ -102,6 +108,7 @@ GuiApplication::GuiApplication()
 	{
 		ConfigManager::inst()->createWorkingDir();
 	}
+#endif
 	// Init style and palette
 	QDir::addSearchPath("artwork", ConfigManager::inst()->themeDir());
 	QDir::addSearchPath("artwork", ConfigManager::inst()->defaultThemeDir());
@@ -120,6 +127,7 @@ GuiApplication::GuiApplication()
 	QApplication::setAttribute(Qt::AA_DontShowIconsInMenus, true);
 #endif
 
+#ifndef __EMSCRIPTEN__
 	// Show splash screen
 	QSplashScreen splashScreen( embed::getIconPixmap( "splash" ) );
 	splashScreen.setFixedSize(splashScreen.pixmap().size());
@@ -144,6 +152,7 @@ GuiApplication::GuiApplication()
 	// may have long gaps between future frames, so force update now
 	splashScreen.update();
 	qApp->processEvents();
+#endif
 
 	connect(Engine::inst(), SIGNAL(initProgress(const QString&)), 
 		this, SLOT(displayInitProgress(const QString&)));
@@ -192,7 +201,9 @@ GuiApplication::GuiApplication()
 	m_automationEditor = new AutomationEditorWindow;
 	connect(m_automationEditor, SIGNAL(destroyed(QObject*)), this, SLOT(childDestroyed(QObject*)));
 
+#ifndef __EMSCRIPTEN__
 	splashScreen.finish(m_mainWindow);
+#endif
 	m_mainWindow->finalize();
 
 	m_loadingProgressLabel = nullptr;
@@ -206,6 +217,10 @@ GuiApplication::~GuiApplication()
 
 void GuiApplication::displayInitProgress(const QString &msg)
 {
+#ifdef __EMSCRIPTEN__
+	Q_UNUSED(msg);
+	return;
+#endif
 	Q_ASSERT(m_loadingProgressLabel != nullptr);
 	
 	m_loadingProgressLabel->setText(msg);
@@ -258,9 +273,11 @@ void GuiApplication::childDestroyed(QObject *obj)
 
 void GuiApplication::sigintHandler(int)
 {
-#ifdef LMMS_BUILD_WIN32
+#if defined(LMMS_BUILD_WIN32)
 	char message[] = "Sorry, SIGINT is unhandled on this platform\n";
 	std::ignore = _write(_fileno(stderr), message, sizeof(message));
+#elif defined(__EMSCRIPTEN__)
+	// no-op
 #else
 	char a = 1;
 	std::ignore = ::write(s_sigintFd[0], &a, sizeof(a));
@@ -270,7 +287,7 @@ void GuiApplication::sigintHandler(int)
 // Create our unix signal notifiers
 void GuiApplication::createSocketNotifier()
 {
-#ifdef LMMS_BUILD_WIN32
+#if defined(LMMS_BUILD_WIN32) || defined(__EMSCRIPTEN__)
 	// no-op
 #else
 	if (::socketpair(AF_UNIX, SOCK_STREAM, 0, s_sigintFd))

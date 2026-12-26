@@ -65,7 +65,7 @@ set(LMMS_SRCS
 	core/ProjectJournal.cpp
 	core/ProjectRenderer.cpp
 	core/ProjectVersion.cpp
-	core/RemotePlugin.cpp
+	$<$<NOT:$<BOOL:${LMMS_BUILD_EMSCRIPTEN}>>:core/RemotePlugin.cpp>
 	core/RenderManager.cpp
 	core/RingBuffer.cpp
 	core/Sample.cpp

@@ -86,6 +86,9 @@ ConfigManager::ConfigManager() :
 
 #ifdef LMMS_BUILD_WIN32
 	QDir::addSearchPath("data", qApp->applicationDirPath() + "/data/");
+#elif defined(__EMSCRIPTEN__)
+	QDir::addSearchPath("data", "/share/lmms/");
+	setValue("audioengine", "audiodev", "SDL (Simple DirectMedia Layer)");
 #else
 	QDir::addSearchPath("data", qApp->applicationDirPath().section('/', 0, -2) + "/share/lmms/");
 #endif

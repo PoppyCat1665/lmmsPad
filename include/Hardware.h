@@ -72,6 +72,8 @@ inline constexpr std::size_t hardware_destructive_interference_size =
 	128;
 #elif defined(LMMS_HOST_PPC32)
 	32;
+#elif defined(LMMS_HOST_WASM) || defined(__EMSCRIPTEN__)
+	64;
 #else
 	64;
 	#warning Defaulting to 64 for lmms::hardware_destructive_interference_size for this architecture. This may be incorrect.
@@ -96,6 +98,8 @@ inline void busyWaitHint()
 	__yield();
 #elif defined(LMMS_HOST_RISCV64) || defined(LMMS_HOST_RISCV32)
 	asm volatile ("pause");
+#elif defined(LMMS_HOST_WASM) || defined(__EMSCRIPTEN__)
+	// No-op on WebAssembly
 #else
 	// TODO LMMS_HOST_PPC*
 	#warning lmms::busyWaitHint() is not implemented on this architecture and will have no effect. Performance may suffer.
@@ -146,6 +150,8 @@ inline void disableDenormals()
 		asm volatile ("vmrs %0, fpscr" : "=r" (fpscr));
 		asm volatile ("vmsr fpscr, %0" :: "ri" (fpscr | FZ));
 	#endif
+#elif defined(LMMS_HOST_WASM) || defined(__EMSCRIPTEN__)
+	// WebAssembly has no portable FTZ/DAZ control register
 #else
 	// TODO LMMS_HOST_RISCV*: https://docs.riscv.org/reference/isa/unpriv/f-st-ext.html
 	// As of v2.2 of both the F and D extensions, there appears to be no

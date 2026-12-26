@@ -34,6 +34,10 @@
 #include <QScrollBar>
 #include <QSlider>
 #include <QTimeLine>
+#if defined(__EMSCRIPTEN__) || defined(LMMS_TOUCH_UI)
+#include <QLineF>
+#include <QTouchEvent>
+#endif
 
 #include <algorithm>
 
@@ -94,6 +98,9 @@ SongEditor::SongEditor( Song * song ) :
 	m_rubberbandPixelsPerBar(DEFAULT_PIXELS_PER_BAR),
 	m_selectRegion(false)
 {
+#if defined(__EMSCRIPTEN__) || defined(LMMS_TOUCH_UI)
+	setAttribute(Qt::WA_AcceptTouchEvents, true);
+#endif
 	// Set up timeline
 	m_timeLine = new TimeLineWidget(trackHeadWidth(), 32, pixelsPerBar(),
 		m_song->getTimeline(Song::PlayMode::Song),
@@ -580,6 +587,110 @@ void SongEditor::wheelEvent( QWheelEvent * we )
 	}
 	we->accept();
 }
+
+#if defined(__EMSCRIPTEN__) || defined(LMMS_TOUCH_UI)
+bool SongEditor::event(QEvent* e)
+{
+	switch (e->type())
+	{
+	case QEvent::TouchBegin:
+	case QEvent::TouchUpdate:
+	{
+		auto* te = static_cast<QTouchEvent*>(e);
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+		const auto& pts = te->points();
+#else
+		const auto& pts = te->touchPoints();
+#endif
+		if (pts.size() >= 2)
+		{
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+			const QPointF p0 = pts.at(0).position();
+			const QPointF p1 = pts.at(1).position();
+#else
+			const QPointF p0 = pts.at(0).pos();
+			const QPointF p1 = pts.at(1).pos();
+#endif
+			const QPointF mid = (p0 + p1) * 0.5;
+			const qreal dist = QLineF(p0, p1).length();
+
+			if (!m_twoFingerPanning)
+			{
+				m_twoFingerPanning = true;
+				m_touchLastMidpoint = mid;
+				m_touchLastDistance = dist;
+				m_touchVertAccum = 0.0;
+			}
+			else
+			{
+				const qreal dx = mid.x() - m_touchLastMidpoint.x();
+				const qreal dy = mid.y() - m_touchLastMidpoint.y();
+				m_touchLastMidpoint = mid;
+
+				if (pixelsPerBar() > 0)
+				{
+					const int tickDelta = qRound(dx / pixelsPerBar() * TimePos::ticksPerBar());
+					m_leftRightScroll->setValue(m_leftRightScroll->value() - tickDelta);
+				}
+
+				if (auto* vbar = contentWidget()->verticalScrollBar())
+				{
+					m_touchVertAccum += dy;
+					const int yStep = qRound(m_touchVertAccum);
+					if (yStep != 0)
+					{
+						m_touchVertAccum -= yStep;
+						vbar->setValue(vbar->value() - yStep);
+					}
+				}
+
+				if (m_touchLastDistance > 10.0 && dist > 10.0 && mid.x() > trackHeadWidth())
+				{
+					const qreal ratio = dist / m_touchLastDistance;
+					int direction = 0;
+					if (ratio >= 1.10)
+					{
+						direction = 1;
+						m_touchLastDistance = dist;
+					}
+					else if (ratio <= 0.91)
+					{
+						direction = -1;
+						m_touchLastDistance = dist;
+					}
+					if (direction != 0)
+					{
+						const int x = static_cast<int>(mid.x()) - trackHeadWidth();
+						const int tick = static_cast<int>(x / pixelsPerBar() * TimePos::ticksPerBar());
+						m_zoomingModel->incValue(5 * direction);
+						const int newTick = static_cast<int>(x / pixelsPerBar() * TimePos::ticksPerBar());
+						m_leftRightScroll->setValue(m_leftRightScroll->value() + tick - newTick);
+						m_timeLine->setPixelsPerBar(pixelsPerBar());
+						realignTracks();
+					}
+				}
+			}
+			te->accept();
+			return true;
+		}
+		m_twoFingerPanning = false;
+		break;
+	}
+	case QEvent::TouchEnd:
+	case QEvent::TouchCancel:
+		if (m_twoFingerPanning)
+		{
+			m_twoFingerPanning = false;
+			e->accept();
+			return true;
+		}
+		break;
+	default:
+		break;
+	}
+	return TrackContainerView::event(e);
+}
+#endif
 
 
 

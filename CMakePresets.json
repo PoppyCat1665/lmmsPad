@@ -1,0 +1,56 @@
+{
+  "version": 3,
+  "cmakeMinimumRequired": {
+    "major": 3,
+    "minor": 21,
+    "patch": 0
+  },
+  "configurePresets": [
+    {
+      "name": "wasm-release",
+      "displayName": "WebAssembly Release (Qt6 single-threaded + SDL2)",
+      "description": "Cross-compiles LMMS to single-threaded WebAssembly for GitHub Pages and iPadOS Safari.",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build-wasm",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "WANT_QT6": "ON",
+        "LMMS_MINIMAL": "ON",
+        "WANT_SDL": "ON",
+        "WANT_ALSA": "OFF",
+        "WANT_JACK": "OFF",
+        "WANT_WEAKJACK": "OFF",
+        "WANT_PULSEAUDIO": "OFF",
+        "WANT_PORTAUDIO": "OFF",
+        "WANT_SNDIO": "OFF",
+        "WANT_WINMM": "OFF",
+        "WANT_VST": "OFF",
+        "WANT_VST_32": "OFF",
+        "WANT_VST_64": "OFF",
+        "WANT_CARLA": "OFF",
+        "WANT_LV2": "OFF",
+        "WANT_SUIL": "OFF",
+        "WANT_CALF": "OFF",
+        "WANT_CAPS": "OFF",
+        "WANT_CMT": "OFF",
+        "WANT_SWH": "OFF",
+        "WANT_TAP": "OFF",
+        "WANT_SF2": "OFF",
+        "WANT_GIG": "OFF",
+        "WANT_SID": "OFF",
+        "WANT_STK": "OFF",
+        "WANT_MP3LAME": "OFF",
+        "WANT_OGGVORBIS": "OFF",
+        "BUILD_TESTING": "OFF",
+        "TARGET_UARCH": "none"
+      }
+    }
+  ],
+  "buildPresets": [
+    {
+      "name": "wasm-release",
+      "configurePreset": "wasm-release",
+      "targets": ["lmms"]
+    }
+  ]
+}

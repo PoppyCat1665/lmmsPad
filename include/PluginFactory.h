@@ -50,14 +50,17 @@ public:
 		QFileInfo file;
 		std::shared_ptr<QLibrary> library = nullptr;
 		Plugin::Descriptor* descriptor = nullptr;
+		Plugin::InstantiationHook instantiationHook = nullptr;
 
-		bool isNull() const {return ! library;}
+		bool isNull() const { return !library && !instantiationHook; }
 	};
 	using PluginInfoList = QList<PluginInfo>;
 	using DescriptorMap = QMultiMap<Plugin::Type, Plugin::Descriptor*>;
 
 	PluginFactory();
 	~PluginFactory() = default;
+
+	static void registerStaticPlugin(Plugin::Descriptor* descriptor, Plugin::InstantiationHook hook);
 
 	static void setupSearchPaths();
 	static QList<QRegularExpression> getExcludePatterns(const char* envVar);
@@ -107,6 +110,10 @@ private:
 
 	static void filterPlugins(QSet<QFileInfo>& files);
 };
+
+#ifdef __EMSCRIPTEN__
+void registerAllStaticPlugins();
+#endif
 
 //Short-hand function
 LMMS_EXPORT PluginFactory* getPluginFactory();

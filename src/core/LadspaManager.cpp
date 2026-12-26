@@ -45,6 +45,9 @@ namespace lmms
 
 LadspaManager::LadspaManager()
 {
+#ifdef __EMSCRIPTEN__
+	return;
+#endif
 	// Make sure plugin search paths are set up
 	PluginFactory::setupSearchPaths();
 

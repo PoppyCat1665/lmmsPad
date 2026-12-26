@@ -76,6 +76,11 @@ protected slots:
 	void updatePixelsPerBar();
 
 private:
+#if defined(__EMSCRIPTEN__) || defined(LMMS_TOUCH_UI)
+	bool event(QEvent* e) override;
+	bool m_twoFingerPanning = false;
+	QPointF m_touchLastMidpoint;
+#endif
 	PatternStore* m_ps;
 	TimeLineWidget* m_timeLine;
 	tick_t m_maxClipLength;

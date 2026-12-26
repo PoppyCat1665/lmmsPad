@@ -247,6 +247,57 @@ IF(LMMS_BUILD_OPENBSD)
 	SET(STATUS_VST_64 "<not supported on this platform>")
 ENDIF()
 
+if(LMMS_BUILD_EMSCRIPTEN)
+	set(WANT_ALSA OFF)
+	set(WANT_JACK OFF)
+	set(WANT_WEAKJACK OFF)
+	set(WANT_PULSEAUDIO OFF)
+	set(WANT_PORTAUDIO OFF)
+	set(WANT_SNDIO OFF)
+	set(WANT_WINMM OFF)
+	set(WANT_VST OFF)
+	set(WANT_VST_32 OFF)
+	set(WANT_VST_64 OFF)
+	set(WANT_CARLA OFF)
+	set(WANT_LV2 OFF)
+	set(WANT_SUIL OFF)
+	set(WANT_CALF OFF)
+	set(WANT_CAPS OFF)
+	set(WANT_CMT OFF)
+	set(WANT_SWH OFF)
+	set(WANT_TAP OFF)
+	set(WANT_SF2 OFF)
+	set(WANT_GIG OFF)
+	set(WANT_SID OFF)
+	set(WANT_STK OFF)
+	set(WANT_MP3LAME OFF)
+	set(WANT_OGGVORBIS OFF)
+	set(STATUS_ALSA "<not supported on this platform>")
+	set(STATUS_JACK "<not supported on this platform>")
+	set(STATUS_PULSEAUDIO "<not supported on this platform>")
+	set(STATUS_PORTAUDIO "<not supported on this platform>")
+	set(STATUS_SNDIO "<not supported on this platform>")
+	set(STATUS_WINMM "<not supported on this platform>")
+	set(STATUS_APPLEMIDI "<not supported on this platform>")
+	set(STATUS_VST "<not supported on this platform>")
+	set(STATUS_VST_32 "<not supported on this platform>")
+	set(STATUS_VST_64 "<not supported on this platform>")
+	set(STATUS_CARLA "<not supported on this platform>")
+	set(STATUS_LV2 "<not supported on this platform>")
+	set(STATUS_SUIL "<not supported on this platform>")
+	set(STATUS_CALF "<not supported on this platform>")
+	set(STATUS_CAPS "<not supported on this platform>")
+	set(STATUS_CMT "<not supported on this platform>")
+	set(STATUS_SWH "<not supported on this platform>")
+	set(STATUS_TAP "<not supported on this platform>")
+	set(STATUS_FLUIDSYNTH "<not supported on this platform>")
+	set(STATUS_GIG "<not supported on this platform>")
+	set(STATUS_SID "<not supported on this platform>")
+	set(STATUS_STK "<not supported on this platform>")
+	set(STATUS_MP3LAME "<not supported on this platform>")
+	set(STATUS_OGGVORBIS "<not supported on this platform>")
+endif()
+
 SET(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 CHECK_INCLUDE_FILES(pthread.h LMMS_HAVE_PTHREAD_H)
@@ -310,11 +361,13 @@ ENDIF()
 get_target_property(QT_QMAKE_EXECUTABLE Qt${QT_VERSION_MAJOR}::qmake IMPORTED_LOCATION)
 
 # Find the location of Qt translation files
-execute_process(COMMAND ${QT_QMAKE_EXECUTABLE} -query QT_INSTALL_TRANSLATIONS
-	OUTPUT_VARIABLE QT_TRANSLATIONS_DIR
-	OUTPUT_STRIP_TRAILING_WHITESPACE
-	ERROR_QUIET
-)
+IF(QT_QMAKE_EXECUTABLE AND NOT LMMS_BUILD_EMSCRIPTEN)
+	execute_process(COMMAND ${QT_QMAKE_EXECUTABLE} -query QT_INSTALL_TRANSLATIONS
+		OUTPUT_VARIABLE QT_TRANSLATIONS_DIR
+		OUTPUT_STRIP_TRAILING_WHITESPACE
+		ERROR_QUIET
+	)
+ENDIF()
 IF(EXISTS "${QT_TRANSLATIONS_DIR}")
 	MESSAGE("-- Found Qt translations in ${QT_TRANSLATIONS_DIR}")
 	ADD_DEFINITIONS("-DQT_TRANSLATIONS_DIR=\"${QT_TRANSLATIONS_DIR}\"")
@@ -427,14 +480,22 @@ ENDIF(WANT_CARLA)
 
 # check for SDL2
 IF(WANT_SDL)
-	FIND_PACKAGE(SDL2)
-	IF(SDL2_FOUND)
+	IF(LMMS_BUILD_EMSCRIPTEN)
 		SET(LMMS_HAVE_SDL TRUE)
-		SET(STATUS_SDL "OK")
-		SET(SDL2_LIBRARY "SDL2::SDL2")
-	ELSE()
-		SET(STATUS_SDL "not found, please install libsdl2-dev (or similar) if you require SDL support")
+		SET(STATUS_SDL "OK (Emscripten SDL2 port)")
 		SET(SDL2_LIBRARY "")
+		add_compile_options(-sUSE_SDL=2)
+		add_link_options(-sUSE_SDL=2)
+	ELSE()
+		FIND_PACKAGE(SDL2)
+		IF(SDL2_FOUND)
+			SET(LMMS_HAVE_SDL TRUE)
+			SET(STATUS_SDL "OK")
+			SET(SDL2_LIBRARY "SDL2::SDL2")
+		ELSE()
+			SET(STATUS_SDL "not found, please install libsdl2-dev (or similar) if you require SDL support")
+			SET(SDL2_LIBRARY "")
+		ENDIF()
 	ENDIF()
 ENDIF()
 
@@ -823,6 +884,43 @@ include(CompileCache)
 ADD_SUBDIRECTORY(cmake)
 ADD_SUBDIRECTORY(src)
 ADD_SUBDIRECTORY(plugins)
+if(LMMS_BUILD_EMSCRIPTEN)
+	get_property(_lmms_static_plugins GLOBAL PROPERTY PLUGINS_BUILT)
+	get_property(_lmms_static_plugins_qrc GLOBAL PROPERTY PLUGINS_WITH_QRC)
+	set(_reg_decls "")
+	set(_reg_qrc_calls "")
+	set(_reg_calls "")
+	foreach(_p IN LISTS _lmms_static_plugins)
+		string(APPEND _reg_decls "extern \"C\" {\n")
+		string(APPEND _reg_decls "extern lmms::Plugin::Descriptor ${_p}_plugin_descriptor;\n")
+		string(APPEND _reg_decls "extern lmms::Plugin* ${_p}_lmms_plugin_main(lmms::Model*, void*);\n")
+		string(APPEND _reg_decls "}\n")
+		string(APPEND _reg_calls "\tlmms::PluginFactory::registerStaticPlugin(&${_p}_plugin_descriptor, &${_p}_lmms_plugin_main);\n")
+	endforeach()
+	foreach(_p IN LISTS _lmms_static_plugins_qrc)
+		string(APPEND _reg_qrc_calls "\tQ_INIT_RESOURCE(${_p});\n")
+	endforeach()
+	set(_static_registry_file "${CMAKE_BINARY_DIR}/src/static_plugins_registry.cpp")
+	file(WRITE "${_static_registry_file}"
+"#include <QtCore/QtGlobal>\n"
+"#include \"Plugin.h\"\n"
+"#include \"PluginFactory.h\"\n\n"
+"${_reg_decls}\n"
+"static void initStaticPluginResources()\n"
+"{\n"
+"${_reg_qrc_calls}"
+"}\n\n"
+"namespace lmms {\n"
+"void registerAllStaticPlugins()\n"
+"{\n"
+"\tinitStaticPluginResources();\n"
+"${_reg_calls}"
+"}\n"
+"} // namespace lmms\n"
+	)
+	target_sources(lmms PRIVATE "${_static_registry_file}")
+	target_link_libraries(lmms PRIVATE ${_lmms_static_plugins})
+endif()
 ADD_SUBDIRECTORY(data)
 
 include(CTest)
@@ -831,7 +929,9 @@ IF(BUILD_TESTING)
 ENDIF()
 
 # install tasks
-ADD_SUBDIRECTORY(cmake/install)
+IF(NOT LMMS_BUILD_EMSCRIPTEN)
+	ADD_SUBDIRECTORY(cmake/install)
+ENDIF()
 
 # install headers
 

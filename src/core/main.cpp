@@ -361,7 +361,7 @@ int main( int argc, char * * argv )
 
 	disableDenormals();
 
-#if !defined(LMMS_BUILD_WIN32) && !defined(LMMS_BUILD_HAIKU)
+#if !defined(LMMS_BUILD_WIN32) && !defined(LMMS_BUILD_HAIKU) && !defined(__EMSCRIPTEN__)
 	if ( ( getuid() == 0 || geteuid() == 0 ) && !allowRoot )
 	{
 		printf( "LMMS cannot be run as root.\nUse \"--allowroot\" to override.\n\n" );
@@ -697,7 +697,7 @@ int main( int argc, char * * argv )
 	// override it with bundled/custom one, if exists
 	loadTranslation(QString("qt_") + pos, ConfigManager::inst()->localeDir());
 
-#if _POSIX_C_SOURCE >= 1 || _XOPEN_SOURCE || _POSIX_SOURCE
+#if (_POSIX_C_SOURCE >= 1 || _XOPEN_SOURCE || _POSIX_SOURCE) && !defined(__EMSCRIPTEN__)
 	struct sigaction sa;
 	sa.sa_handler = SIG_IGN;
 	sa.sa_flags = SA_SIGINFO;
@@ -778,6 +778,7 @@ int main( int argc, char * * argv )
 				QFileInfo( recoveryFile ).isFile();
 		bool autoSaveEnabled =
 			ConfigManager::inst()->value( "ui", "enableautosave" ).toInt();
+#ifndef __EMSCRIPTEN__
 		if( recoveryFilePresent )
 		{
 			QMessageBox mb;
@@ -844,6 +845,7 @@ int main( int argc, char * * argv )
 				return EXIT_SUCCESS;
 			}
 		}
+#endif
 
 		// first show the Main Window and then try to load given file
 

@@ -25,6 +25,8 @@
 #ifndef LMMS_REMOTE_PLUGIN_H
 #define LMMS_REMOTE_PLUGIN_H
 
+#ifndef __EMSCRIPTEN__
+
 #include <QThread>
 #include <QProcess>
 #include <QRecursiveMutex>
@@ -192,5 +194,7 @@ inline std::string QSTR_TO_STDSTR(QString const& qstr)
 }
 
 } // namespace lmms
+
+#endif // !__EMSCRIPTEN__
 
 #endif // LMMS_REMOTE_PLUGIN_H

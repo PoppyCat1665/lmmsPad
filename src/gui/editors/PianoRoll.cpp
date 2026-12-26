@@ -42,6 +42,11 @@
 #include <QScrollBar>
 #include <QStyleOption>
 #include <QToolButton>
+#if defined(__EMSCRIPTEN__) || defined(LMMS_TOUCH_UI)
+#include <QLineF>
+#include <QTimer>
+#include <QTouchEvent>
+#endif
 
 #include <algorithm>
 #include <cmath>
@@ -320,6 +325,34 @@ PianoRoll::PianoRoll() :
 	m_topBottomScroll->setPageStep( 20 );
 	connect( m_topBottomScroll, SIGNAL(valueChanged(int)), this,
 						SLOT(verScrolled(int)));
+
+#if defined(__EMSCRIPTEN__) || defined(LMMS_TOUCH_UI)
+	setAttribute(Qt::WA_AcceptTouchEvents, true);
+	m_touchLongPressTimer = new QTimer(this);
+	m_touchLongPressTimer->setSingleShot(true);
+	m_touchLongPressTimer->setInterval(450);
+	connect(m_touchLongPressTimer, &QTimer::timeout, this, [this]() {
+		if (m_twoFingerPanning || m_touchLongPressFired)
+		{
+			return;
+		}
+		m_touchLongPressFired = true;
+		const QPointF globalPos = mapToGlobal(m_touchStartPos);
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+		QMouseEvent pressEvent(QEvent::MouseButtonPress, m_touchStartPos, globalPos,
+			Qt::RightButton, Qt::RightButton, Qt::NoModifier);
+		QMouseEvent releaseEvent(QEvent::MouseButtonRelease, m_touchStartPos, globalPos,
+			Qt::RightButton, Qt::NoButton, Qt::NoModifier);
+#else
+		QMouseEvent pressEvent(QEvent::MouseButtonPress, m_touchStartPos, m_touchStartPos, globalPos,
+			Qt::RightButton, Qt::RightButton, Qt::NoModifier);
+		QMouseEvent releaseEvent(QEvent::MouseButtonRelease, m_touchStartPos, m_touchStartPos, globalPos,
+			Qt::RightButton, Qt::NoButton, Qt::NoModifier);
+#endif
+		mousePressEvent(&pressEvent);
+		mouseReleaseEvent(&releaseEvent);
+	});
+#endif
 
 	// setup zooming-stuff
 	for( float const & zoomLevel : m_zoomLevels )
@@ -4235,6 +4268,145 @@ void PianoRoll::wheelEvent(QWheelEvent * we )
 							we->angleDelta().y() / 30);
 	}
 }
+
+#if defined(__EMSCRIPTEN__) || defined(LMMS_TOUCH_UI)
+bool PianoRoll::event(QEvent* e)
+{
+	switch (e->type())
+	{
+	case QEvent::TouchBegin:
+	case QEvent::TouchUpdate:
+	{
+		auto* te = static_cast<QTouchEvent*>(e);
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+		const auto& pts = te->points();
+#else
+		const auto& pts = te->touchPoints();
+#endif
+		if (pts.size() >= 2)
+		{
+			if (m_touchLongPressTimer)
+			{
+				m_touchLongPressTimer->stop();
+			}
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+			const QPointF p0 = pts.at(0).position();
+			const QPointF p1 = pts.at(1).position();
+#else
+			const QPointF p0 = pts.at(0).pos();
+			const QPointF p1 = pts.at(1).pos();
+#endif
+			const QPointF mid = (p0 + p1) * 0.5;
+			const qreal dist = QLineF(p0, p1).length();
+
+			if (!m_twoFingerPanning)
+			{
+				m_twoFingerPanning = true;
+				m_touchLastMidpoint = mid;
+				m_touchLastDistance = dist;
+				m_touchVertAccum = 0.0;
+			}
+			else
+			{
+				const qreal dx = mid.x() - m_touchLastMidpoint.x();
+				const qreal dy = mid.y() - m_touchLastMidpoint.y();
+				m_touchLastMidpoint = mid;
+
+				if (m_ppb > 0)
+				{
+					const int tickDelta = qRound(dx * TimePos::ticksPerBar() / m_ppb);
+					m_leftRightScroll->setValue(m_leftRightScroll->value() - tickDelta);
+				}
+
+				const int keyStep = std::max(1, m_keyLineHeight);
+				m_touchVertAccum += dy;
+				if (std::abs(m_touchVertAccum) >= keyStep)
+				{
+					const int rows = static_cast<int>(m_touchVertAccum / keyStep);
+					m_touchVertAccum -= rows * keyStep;
+					m_topBottomScroll->setValue(m_topBottomScroll->value() - rows);
+				}
+
+				if (m_touchLastDistance > 10.0 && dist > 10.0)
+				{
+					const qreal ratio = dist / m_touchLastDistance;
+					int z = m_zoomingModel.value();
+					if (ratio >= 1.12)
+					{
+						z++;
+						m_touchLastDistance = dist;
+					}
+					else if (ratio <= 0.89)
+					{
+						z--;
+						m_touchLastDistance = dist;
+					}
+					z = qBound(0, z, m_zoomingModel.size() - 1);
+					if (z != m_zoomingModel.value())
+					{
+						const int x = (static_cast<int>(mid.x()) - m_whiteKeyWidth) * TimePos::ticksPerBar();
+						const int ticks = x / m_ppb;
+						const int newTicks = x / static_cast<int>(DEFAULT_PR_PPB * m_zoomLevels[z]);
+						m_leftRightScroll->setValue(m_leftRightScroll->value() + ticks - newTicks);
+						m_zoomingModel.setValue(z);
+					}
+				}
+			}
+			te->accept();
+			return true;
+		}
+		else if (pts.size() == 1)
+		{
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+			const QPointF p0 = pts.at(0).position();
+#else
+			const QPointF p0 = pts.at(0).pos();
+#endif
+			if (e->type() == QEvent::TouchBegin)
+			{
+				m_twoFingerPanning = false;
+				m_touchLongPressFired = false;
+				m_touchStartPos = p0;
+				if (m_touchLongPressTimer)
+				{
+					m_touchLongPressTimer->start();
+				}
+			}
+			else if (QLineF(m_touchStartPos, p0).length() > 10.0)
+			{
+				if (m_touchLongPressTimer)
+				{
+					m_touchLongPressTimer->stop();
+				}
+			}
+			if (m_touchLongPressFired)
+			{
+				te->accept();
+				return true;
+			}
+		}
+		break;
+	}
+	case QEvent::TouchEnd:
+	case QEvent::TouchCancel:
+		if (m_touchLongPressTimer)
+		{
+			m_touchLongPressTimer->stop();
+		}
+		if (m_twoFingerPanning || m_touchLongPressFired)
+		{
+			m_twoFingerPanning = false;
+			m_touchLongPressFired = false;
+			e->accept();
+			return true;
+		}
+		break;
+	default:
+		break;
+	}
+	return QWidget::event(e);
+}
+#endif
 
 
 

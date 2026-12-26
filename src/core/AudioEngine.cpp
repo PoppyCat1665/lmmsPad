@@ -81,7 +81,11 @@ AudioEngine::AudioEngine(bool renderOnly)
 	, m_outputBufferWrite(nullptr)
 	, m_outputBufferReadIndex(0)
 	, m_workers()
+#if defined(__EMSCRIPTEN__) && !defined(__EMSCRIPTEN_PTHREADS__)
+	, m_numWorkers(0)
+#else
 	, m_numWorkers(QThread::idealThreadCount() - 1)
+#endif
 	, m_newPlayHandles(PlayHandle::MaxNumber)
 	, m_masterGain(1.0f)
 	, m_audioDev(nullptr)

@@ -86,6 +86,12 @@ AudioSdl::AudioSdl(bool& _success_ful, AudioEngine* _audioEngine)
 
 	_success_ful = true;
 
+#ifdef __EMSCRIPTEN__
+	// Avoid blocking the single-threaded browser event loop and avoid prompting
+	// iPadOS/browser users for microphone permission on startup.
+	m_inputDevice = 0;
+	m_supportsCapture = false;
+#else
 	// Workaround for a race condition that causes SDL to segfault
 	SDL_Delay(50);
 
@@ -111,6 +117,7 @@ AudioSdl::AudioSdl(bool& _success_ful, AudioEngine* _audioEngine)
 		m_supportsCapture = false;
 		qWarning ( "Couldn't open SDL capture device: %s\n", SDL_GetError ());
 	}
+#endif
 }
 
 
@@ -132,7 +139,10 @@ AudioSdl::~AudioSdl()
 void AudioSdl::startProcessingImpl()
 {
 	SDL_PauseAudioDevice (m_outputDevice, 0);
-	SDL_PauseAudioDevice (m_inputDevice, 0);
+	if (m_inputDevice != 0)
+	{
+		SDL_PauseAudioDevice (m_inputDevice, 0);
+	}
 }
 
 
@@ -142,13 +152,22 @@ void AudioSdl::stopProcessingImpl()
 {
 	if( SDL_GetAudioDeviceStatus(m_outputDevice) == SDL_AUDIO_PLAYING )
 	{
-		SDL_LockAudioDevice (m_inputDevice);
+		if (m_inputDevice != 0)
+		{
+			SDL_LockAudioDevice (m_inputDevice);
+		}
 		SDL_LockAudioDevice (m_outputDevice);
 
-		SDL_PauseAudioDevice (m_inputDevice,	1);
+		if (m_inputDevice != 0)
+		{
+			SDL_PauseAudioDevice (m_inputDevice,	1);
+		}
 		SDL_PauseAudioDevice (m_outputDevice,	1);
 
-		SDL_UnlockAudioDevice (m_inputDevice);
+		if (m_inputDevice != 0)
+		{
+			SDL_UnlockAudioDevice (m_inputDevice);
+		}
 		SDL_UnlockAudioDevice (m_outputDevice);
 	}
 }

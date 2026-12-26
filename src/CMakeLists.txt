@@ -194,10 +194,28 @@ target_link_libraries(lmmsobjs
 )
 target_static_libraries(lmmsobjs ringbuffer)
 
-set_target_properties(lmms PROPERTIES
-	ENABLE_EXPORTS ON
-	WIN32_EXECUTABLE $<NOT:$<CONFIG:DEBUG>>
-)
+if(LMMS_BUILD_EMSCRIPTEN)
+	set_target_properties(lmms PROPERTIES
+		SUFFIX ".html"
+	)
+	target_link_options(lmms PRIVATE
+		-sALLOW_MEMORY_GROWTH=1
+		-sINITIAL_MEMORY=134217728
+		-sSTACK_SIZE=5242880
+		-sEXPORTED_RUNTIME_METHODS=ccall,cwrap,FS
+		"--shell-file=${CMAKE_SOURCE_DIR}/web/shell.html"
+	)
+	if(LMMS_WASM_PRELOAD_DIR AND EXISTS "${LMMS_WASM_PRELOAD_DIR}")
+		target_link_options(lmms PRIVATE
+			"--preload-file=${LMMS_WASM_PRELOAD_DIR}@/share/lmms"
+		)
+	endif()
+else()
+	set_target_properties(lmms PROPERTIES
+		ENABLE_EXPORTS ON
+		WIN32_EXECUTABLE $<NOT:$<CONFIG:DEBUG>>
+	)
+endif()
 
 set_target_properties(lmmsobjs PROPERTIES AUTOUIC_SEARCH_PATHS "gui/modals")
 
