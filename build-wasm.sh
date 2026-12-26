@@ -71,7 +71,7 @@ fi
 if [[ ! -f "${DEPS_PREFIX}/lib/libsamplerate.a" ]]; then
   echo "==> Building libsamplerate ${SAMPLERATE_VERSION} for WebAssembly..."
   fetch_and_extract "libsamplerate-${SAMPLERATE_VERSION}" \
-    "https://github.com/libsndfile/libsamplerate/releases/download/${SAMPLERATE_VERSION}/libsamplerate-${SAMPLERATE_VERSION}.tar.gz"
+    "https://github.com/libsndfile/libsamplerate/archive/refs/tags/${SAMPLERATE_VERSION}.tar.gz"
   emcmake cmake -S "${DEPS_SRC}/libsamplerate-${SAMPLERATE_VERSION}" -B "${BUILD_DIR}/dep-samplerate" -G Ninja \
     -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_INSTALL_PREFIX="${DEPS_PREFIX}" \
@@ -86,7 +86,7 @@ fi
 if [[ ! -f "${DEPS_PREFIX}/lib/libsndfile.a" ]]; then
   echo "==> Building libsndfile ${SNDFILE_VERSION} for WebAssembly..."
   fetch_and_extract "libsndfile-${SNDFILE_VERSION}" \
-    "https://github.com/libsndfile/libsndfile/releases/download/${SNDFILE_VERSION}/libsndfile-${SNDFILE_VERSION}.tar.gz"
+    "https://github.com/libsndfile/libsndfile/archive/refs/tags/${SNDFILE_VERSION}.tar.gz"
   emcmake cmake -S "${DEPS_SRC}/libsndfile-${SNDFILE_VERSION}" -B "${BUILD_DIR}/dep-sndfile" -G Ninja \
     -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_INSTALL_PREFIX="${DEPS_PREFIX}" \
