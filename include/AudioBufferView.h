@@ -446,22 +446,24 @@ public:
 	auto asSampleFrames() noexcept -> std::span<SampleFrame>
 		requires (std::is_same_v<T, float> && channelCount == 2)
 	{
-		return {reinterpret_cast<SampleFrame*>(this->m_data), this->m_frames};
+		return {reinterpret_cast<SampleFrame*>(this->m_data), static_cast<std::size_t>(this->m_frames)};
 	}
 
 	auto asSampleFrames() const noexcept -> std::span<const SampleFrame>
 		requires (std::is_same_v<T, const float> && channelCount == 2)
 	{
-		return {reinterpret_cast<const SampleFrame*>(this->m_data), this->m_frames};
+		return {reinterpret_cast<const SampleFrame*>(this->m_data), static_cast<std::size_t>(this->m_frames)};
 	}
 
 	//! Use to distinguish between `InterleavedBufferView` and `PlanarBufferView` when using `AudioBufferView`
 	static constexpr bool Interleaved = true;
 };
 
+#if UINTPTR_MAX == UINT64_MAX
 // Check that the std::span-like space optimization works
 static_assert(sizeof(InterleavedBufferView<float>) > sizeof(InterleavedBufferView<float, 2>));
 static_assert(sizeof(InterleavedBufferView<float, 2>) == sizeof(void*) + sizeof(f_cnt_t));
+#endif
 
 // Deduction guides
 InterleavedBufferView(const SampleFrame*, f_cnt_t) -> InterleavedBufferView<const float, 2>;
@@ -520,14 +522,14 @@ public:
 	//! @return the buffer of the given channel
 	constexpr auto buffer(ch_cnt_t channel) const noexcept -> std::span<T>
 	{
-		return {bufferPtr(channel), this->m_frames};
+		return {bufferPtr(channel), static_cast<std::size_t>(this->m_frames)};
 	}
 
 	//! @return the buffer of the given channel
 	template<ch_cnt_t channel> requires (channelCount != DynamicChannelCount)
 	constexpr auto buffer() const noexcept -> std::span<T>
 	{
-		return {bufferPtr<channel>(), this->m_frames};
+		return {bufferPtr<channel>(), static_cast<std::size_t>(this->m_frames)};
 	}
 
 	/**
@@ -566,9 +568,11 @@ public:
 	static constexpr bool Interleaved = false;
 };
 
+#if UINTPTR_MAX == UINT64_MAX
 // Check that the std::span-like space optimization works
 static_assert(sizeof(PlanarBufferView<float>) > sizeof(PlanarBufferView<float, 2>));
 static_assert(sizeof(PlanarBufferView<float, 2>) == sizeof(void**) + sizeof(f_cnt_t));
+#endif
 
 
 //! Concept for any audio buffer view, interleaved or planar
