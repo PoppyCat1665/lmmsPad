@@ -345,7 +345,7 @@ public:
 
 	constexpr auto dataView() noexcept -> std::span<T>
 	{
-		return std::span<T>{this->m_data, this->m_frames * Base::channels()};
+		return std::span<T>{this->m_data, static_cast<std::size_t>(this->m_frames * Base::channels())};
 	}
 
 	//! @return the sample at the given channel and frame indicies
