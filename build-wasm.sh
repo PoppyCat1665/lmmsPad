@@ -103,10 +103,14 @@ fi
 # 4. Stage minimal runtime assets for Emscripten --preload-file
 echo "==> Staging minimal assets into ${DATA_STAGE}..."
 rm -rf "${DATA_STAGE}"
-mkdir -p "${DATA_STAGE}/themes" "${DATA_STAGE}/presets"
+mkdir -p "${DATA_STAGE}/themes" "${DATA_STAGE}/presets" "${DATA_STAGE}/wavetables" "${DATA_STAGE}/projects/templates"
 cp -R "${ROOT_DIR}/data/themes/default" "${DATA_STAGE}/themes/default"
 if [[ -d "${ROOT_DIR}/data/presets/TripleOscillator" ]]; then
   cp -R "${ROOT_DIR}/data/presets/TripleOscillator" "${DATA_STAGE}/presets/TripleOscillator"
+fi
+cp "${ROOT_DIR}"/data/wavetables/*.bin "${DATA_STAGE}/wavetables/"
+if [[ -f "${ROOT_DIR}/data/projects/templates/default.mpt" ]]; then
+  cp "${ROOT_DIR}/data/projects/templates/default.mpt" "${DATA_STAGE}/projects/templates/"
 fi
 
 # 5. Configure and build LMMS for WebAssembly (single-threaded + SDL2 + minimal plugins)
