@@ -26,11 +26,24 @@
       -webkit-tap-highlight-color: transparent;
     }
 
-    #qtcanvas, canvas.emscripten {
+    #qtcontainer {
       position: fixed;
       inset: 0;
-      width: 100% !important;
-      height: 100% !important;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      touch-action: none;
+      overscroll-behavior: none;
+      -webkit-user-select: none;
+      user-select: none;
+      -webkit-touch-callout: none;
+    }
+
+    #qtcontainer canvas {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
       display: block;
       outline: none;
       border: 0;
@@ -73,6 +86,8 @@
       min-height: 1.2em;
       text-align: center;
       padding: 0 1rem;
+      max-width: 90vw;
+      word-break: break-word;
     }
 
     .progress-track {
@@ -116,7 +131,7 @@
 <body>
   <div id="loading-overlay">
     <div class="logo-title">LMMS</div>
-    <div id="status-text">Initializing WebAssembly…</div>
+    <div id="status-text">Loading WebAssembly (~19 MB)…</div>
     <div class="progress-track">
       <div id="progress-bar"></div>
     </div>
@@ -124,11 +139,11 @@
 
   <div id="audio-banner" role="button" tabindex="0">Tap anywhere to enable audio</div>
 
-  <canvas class="emscripten" id="qtcanvas" oncontextmenu="event.preventDefault()" tabindex="-1"></canvas>
+  <div id="qtcontainer" oncontextmenu="event.preventDefault()"></div>
 
   <script>
     (function () {
-      // Prevent iOS Safari pinch-zoom, double-tap zoom, and elastic pull-to-refresh.
+      // Prevent iOS Safari pinch-zoom and double-tap zoom while letting Qt6 receive touchmove events.
       ['gesturestart', 'gesturechange', 'gestureend'].forEach(function (evt) {
         document.addEventListener(evt, function (e) { e.preventDefault(); }, { passive: false });
       });
@@ -140,12 +155,6 @@
           e.preventDefault();
         }
         lastTouchEnd = now;
-      }, { passive: false });
-
-      document.addEventListener('touchmove', function (e) {
-        if (e.target === document.body || e.target.id === 'qtcanvas') {
-          e.preventDefault();
-        }
       }, { passive: false });
 
       // Track every AudioContext created by SDL2 / Emscripten so we can resume it on first user tap.
@@ -224,19 +233,34 @@
       });
       audioBanner.addEventListener('click', unlockAudio);
 
-      // Expose Qt6 WASM Emscripten Module config.
+      // Emscripten builds Qt6 WASM with -sMODULARIZE=1, exporting a Module(config) factory function.
       var overlay = document.getElementById('loading-overlay');
       var statusEl = document.getElementById('status-text');
       var progressBar = document.getElementById('progress-bar');
-      var canvas = document.getElementById('qtcanvas');
+      var container = document.getElementById('qtcontainer');
+      var failed = false;
+      var started = false;
 
-      window.Module = {
-        canvas: canvas,
-        qtCanvasElements: [canvas],
+      function hideOverlay() {
+        if (!failed) {
+          overlay.classList.add('hidden');
+          updateAudioBanner();
+        }
+      }
+
+      function showError(msg) {
+        failed = true;
+        overlay.classList.remove('hidden');
+        statusEl.textContent = 'Error: ' + msg;
+        statusEl.style.color = '#f87171';
+      }
+
+      var lmmsConfig = {
+        qtContainerElements: [container],
         setStatus: function (text) {
+          if (failed) return;
           if (!text) {
-            overlay.classList.add('hidden');
-            updateAudioBanner();
+            hideOverlay();
             return;
           }
           statusEl.textContent = text;
@@ -248,13 +272,16 @@
         },
         monitorRunDependencies: function (left) {
           if (left === 0) {
-            overlay.classList.add('hidden');
-            updateAudioBanner();
+            statusEl.textContent = 'Starting LMMS…';
+            progressBar.style.width = '100%';
           }
         },
         onRuntimeInitialized: function () {
-          overlay.classList.add('hidden');
-          updateAudioBanner();
+          hideOverlay();
+        },
+        onAbort: function (what) {
+          console.error('[LMMS] Abort:', what);
+          showError(what || 'WebAssembly runtime aborted.');
         },
         print: function (text) {
           console.log('[LMMS]', text);
@@ -263,6 +290,24 @@
           console.warn('[LMMS]', text);
         }
       };
+
+      function tryBoot() {
+        if (started) return;
+        if (typeof window.Module === 'function') {
+          started = true;
+          clearInterval(pollTimer);
+          statusEl.textContent = 'Loading WebAssembly (~19 MB)…';
+          Promise.resolve(window.Module(lmmsConfig)).then(function () {
+            hideOverlay();
+          }).catch(function (err) {
+            console.error('[LMMS] Failed to initialize:', err);
+            showError(err && err.message ? err.message : String(err));
+          });
+        }
+      }
+
+      var pollTimer = setInterval(tryBoot, 25);
+      tryBoot();
     })();
   </script>
 
