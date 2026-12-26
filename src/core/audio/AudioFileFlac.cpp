@@ -120,7 +120,7 @@ void AudioFileFlac::writeBuffer(const SampleFrame* buffer, const f_cnt_t frames)
 	else // integer PCM encoding
 	{
 		auto buf = std::vector<int_sample_t>(frames * channels());
-		toInt16leInterleaved(std::span{buffer, frames}, buf);
+		toInt16leInterleaved(std::span{buffer, static_cast<std::size_t>(frames)}, buf);
 		sf_writef_short(static_cast<SNDFILE*>(m_sf), buf.data(), frames);
 	}
 }
