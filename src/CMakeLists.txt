@@ -198,10 +198,13 @@ if(LMMS_BUILD_EMSCRIPTEN)
 	set_target_properties(lmms PROPERTIES
 		SUFFIX ".html"
 	)
+	# Plain add_executable() bypasses Qt6's _qt_internal_add_wasm_extra_exported_methods finalizer,
+	# so export the exact default runtime methods from Qt 6.7.3 Qt6WasmMacros.cmake.
 	target_link_options(lmms PRIVATE
 		-sALLOW_MEMORY_GROWTH=1
 		-sINITIAL_MEMORY=134217728
 		-sSTACK_SIZE=5242880
+		-sEXPORTED_RUNTIME_METHODS=UTF16ToString,stringToUTF16,JSEvents,specialHTMLTargets,FS,callMain
 		"--shell-file=${CMAKE_SOURCE_DIR}/web/shell.html"
 	)
 	if(LMMS_WASM_PRELOAD_DIR AND EXISTS "${LMMS_WASM_PRELOAD_DIR}")
