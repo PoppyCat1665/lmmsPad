@@ -1258,6 +1258,10 @@ void MainWindow::redo()
 
 void MainWindow::closeEvent( QCloseEvent * _ce )
 {
+#ifdef __EMSCRIPTEN__
+	_ce->ignore();
+	return;
+#endif
 	if( mayChangeProject(true) )
 	{
 		// delete recovery file

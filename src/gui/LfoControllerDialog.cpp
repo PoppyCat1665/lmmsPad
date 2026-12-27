@@ -208,6 +208,16 @@ LfoControllerDialog::~LfoControllerDialog()
 
 void LfoControllerDialog::askUserDefWave()
 {
+#ifdef __EMSCRIPTEN__
+	QPointer<LfoControllerDialog> self(this);
+	FileDialog::openAudioFileAsync([self](const QString& fileName) {
+		if (!self || fileName.isEmpty()) { return; }
+		auto lfoModel = dynamic_cast<LfoController*>(self->model());
+		auto& buffer = lfoModel->m_userDefSampleBuffer;
+		buffer = SampleBuffer::fromFile(fileName);
+		self->m_userWaveBtn->setToolTip(buffer->audioFile());
+	});
+#else
 	const auto fileName = FileDialog::openWaveformFile();
 	if (fileName.isEmpty()) { return; }
 
@@ -216,6 +226,7 @@ void LfoControllerDialog::askUserDefWave()
 	buffer = SampleBuffer::fromFile(fileName);
 
 	m_userWaveBtn->setToolTip(buffer->audioFile());
+#endif
 }
 
 

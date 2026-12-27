@@ -25,6 +25,9 @@
 
 #include <QDomElement>
 #include <QFileInfo>
+#ifdef __EMSCRIPTEN__
+#include <QPointer>
+#endif
 
 #include "TripleOscillator.h"
 #include "AudioEngine.h"
@@ -136,6 +139,14 @@ OscillatorObject::OscillatorObject( Model * _parent, int _idx ) :
 
 void OscillatorObject::oscUserDefWaveDblClick()
 {
+#ifdef __EMSCRIPTEN__
+	QPointer<OscillatorObject> self(this);
+	gui::FileDialog::openAudioFileAsync([self](const QString& af) {
+		if (!self || af.isEmpty()) { return; }
+		self->m_sampleBuffer = SampleBuffer::fromFile(af);
+		self->m_userAntiAliasWaveTable = Oscillator::generateAntiAliasUserWaveTable(self->m_sampleBuffer.get());
+	});
+#else
 	auto af = gui::FileDialog::openWaveformFile();
 	if( af != "" )
 	{
@@ -144,6 +155,7 @@ void OscillatorObject::oscUserDefWaveDblClick()
 		// TODO:
 		//m_usrWaveBtn->setToolTip(m_sampleBuffer->audioFile());
 	}
+#endif
 }
 
 

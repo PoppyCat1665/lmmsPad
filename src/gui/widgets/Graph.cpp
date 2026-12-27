@@ -24,6 +24,9 @@
  */
 
 #include <QPainter>
+#ifdef __EMSCRIPTEN__
+#include <QPointer>
+#endif
 
 #include "Graph.h"
 #include "DeprecationHelper.h"
@@ -585,6 +588,19 @@ void graphModel::setWaveToNoise()
 
 QString graphModel::setWaveToUser()
 {
+#ifdef __EMSCRIPTEN__
+	QPointer<graphModel> self(this);
+	gui::FileDialog::openAudioFileAsync([self](const QString& fileName) {
+		if (!self || fileName.isEmpty()) { return; }
+		auto sampleBuffer = SampleBuffer::fromFile(fileName);
+		for (int i = 0; i < self->length(); i++)
+		{
+			self->m_samples[i] = Oscillator::userWaveSample(sampleBuffer.get(), i / static_cast<float>(self->length()));
+		}
+		emit self->samplesChanged(0, self->length() - 1);
+	});
+	return QString();
+#else
 	QString fileName = gui::FileDialog::openWaveformFile();
 	if( fileName.isEmpty() == false )
 	{
@@ -597,6 +613,7 @@ QString graphModel::setWaveToUser()
 
 	emit samplesChanged( 0, length() - 1 );
 	return fileName;
+#endif
 };
 
 

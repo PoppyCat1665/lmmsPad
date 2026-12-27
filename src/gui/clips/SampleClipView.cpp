@@ -30,6 +30,9 @@
 #include <QGraphicsView>
 #include <QLineEdit>
 #include <QVBoxLayout>
+#ifdef __EMSCRIPTEN__
+#include <QPointer>
+#endif
 
 #include "FileDialog.h"
 #include "GuiApplication.h"
@@ -255,6 +258,22 @@ void SampleClipView::mouseDoubleClickEvent( QMouseEvent * )
 {
 	if (m_trackView->trackContainerView()->knifeMode()) { return; }
 
+#ifdef __EMSCRIPTEN__
+	QPointer<SampleClipView> self(this);
+	FileDialog::openAudioFileAsync([self](const QString& selectedAudioFile) {
+		if (!self || selectedAudioFile.isEmpty()) { return; }
+		if (!self->m_clip->hasSampleFileLoaded(selectedAudioFile))
+		{
+			auto sampleBuffer = SampleBuffer::fromFile(selectedAudioFile);
+			if (sampleBuffer != SampleBuffer::emptyBuffer())
+			{
+				self->m_clip->setSampleBuffer(sampleBuffer);
+				self->m_clip->fileChanged(selectedAudioFile);
+			}
+		}
+		self->m_clip->updateLength();
+	});
+#else
 	const QString selectedAudioFile = FileDialog::openAudioFile();
 
 	if (selectedAudioFile.isEmpty()) { return; }
@@ -269,6 +288,7 @@ void SampleClipView::mouseDoubleClickEvent( QMouseEvent * )
 		}
 	}
 	m_clip->updateLength();
+#endif
 }
 
 

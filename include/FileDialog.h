@@ -26,6 +26,7 @@
 #define LMMS_GUI_FILE_DIALOG_H
 
 #include <QFileDialog>
+#include <functional>
 
 #include "lmms_export.h"
 
@@ -51,6 +52,7 @@ public:
 									const QString &filter = QString(),
 									QString *selectedFilter = 0);
 	static QString openAudioFile(const QString& previousFile = "");
+	static void openAudioFileAsync(std::function<void(const QString&)> callback, const QString& previousFile = "");
 	static QString openWaveformFile(const QString& previousFile = "");
 	void clearSelection();
 };

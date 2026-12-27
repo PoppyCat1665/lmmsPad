@@ -28,6 +28,9 @@
 #include "AudioFileProcessorWaveView.h"
 
 #include <QPainter>
+#ifdef __EMSCRIPTEN__
+#include <QPointer>
+#endif
 
 #include "ComboBox.h"
 #include "DataFile.h"
@@ -256,12 +259,22 @@ void AudioFileProcessorView::sampleUpdated()
 
 void AudioFileProcessorView::openAudioFile()
 {
+#ifdef __EMSCRIPTEN__
+	QPointer<AudioFileProcessorView> self(this);
+	FileDialog::openAudioFileAsync([self](const QString& af) {
+		if (!self || af.isEmpty()) { return; }
+		self->castModel<AudioFileProcessor>()->setAudioFile(af);
+		Engine::getSong()->setModified();
+		self->m_waveView->updateSampleRange();
+	});
+#else
 	QString af = FileDialog::openAudioFile();
 	if (af.isEmpty()) { return; }
 
 	castModel<AudioFileProcessor>()->setAudioFile(af);
 	Engine::getSong()->setModified();
 	m_waveView->updateSampleRange();
+#endif
 }
 
 void AudioFileProcessorView::modelChanged()

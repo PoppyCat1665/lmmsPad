@@ -2651,6 +2651,35 @@ void PianoRoll::mouseMoveEvent( QMouseEvent * me )
 			&& m_editMode == EditMode::Draw
 			&& (m_action == Action::MoveNote || m_action == Action::ResizeNote ) )
 		{
+#if defined(__EMSCRIPTEN__) || defined(LMMS_TOUCH_UI)
+			// handle moving notes and resizing them without retriggering audio
+			// when slight finger movement does not actually change the note's key.
+			const int oldNoteKey = m_currentNote ? m_currentNote->key() : m_lastKey;
+			const bool quickResize = m_action == Action::MoveNote
+				&& (me->modifiers() & Qt::ShiftModifier) && !m_startedWithShift;
+
+			if (quickResize)
+			{
+				pauseTestNotes();
+			}
+
+			dragNotes(
+				pos.x(),
+				pos.y(),
+				me->modifiers() & Qt::AltModifier,
+				me->modifiers() & Qt::ShiftModifier,
+				me->modifiers() & Qt::ControlModifier
+			);
+
+			if (m_action == Action::MoveNote && !quickResize && m_currentNote && m_currentNote->key() != oldNoteKey)
+			{
+				auto* pianoModel = m_midiClip->instrumentTrack()->pianoModel();
+				pianoModel->handleKeyRelease(oldNoteKey);
+				pauseChordNotes(oldNoteKey);
+				m_currentNote->setIsPlaying(false);
+				testPlayNote(m_currentNote);
+			}
+#else
 			// handle moving notes and resizing them
 			bool replay_note = key_num != m_lastKey
 							&& m_action == Action::MoveNote;
@@ -2672,6 +2701,7 @@ void PianoRoll::mouseMoveEvent( QMouseEvent * me )
 			{
 				pauseTestNotes( false );
 			}
+#endif
 		}
 		else if( m_editMode != EditMode::Erase &&
 			( edit_note || m_action == Action::ChangeNoteProperty ) &&

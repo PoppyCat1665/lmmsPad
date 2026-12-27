@@ -136,6 +136,13 @@ QString FileDialog::getExistingDirectory(QWidget *parent,
 										const QString &directory,
 										QFileDialog::Options options)
 {
+#ifdef __EMSCRIPTEN__
+	Q_UNUSED(parent);
+	Q_UNUSED(caption);
+	Q_UNUSED(directory);
+	Q_UNUSED(options);
+	return QString();
+#else
 	FileDialog dialog(parent, caption, directory, QString());
 	dialog.setFileMode(QFileDialog::Directory);
 	dialog.setOptions(dialog.options() | options);
@@ -143,6 +150,7 @@ QString FileDialog::getExistingDirectory(QWidget *parent,
 		return dialog.selectedFiles().value(0);
 	}
 	return QString();
+#endif
 }
 
 QString FileDialog::getOpenFileName(QWidget *parent,
@@ -151,6 +159,14 @@ QString FileDialog::getOpenFileName(QWidget *parent,
 									const QString &filter,
 									QString *selectedFilter)
 {
+#ifdef __EMSCRIPTEN__
+	Q_UNUSED(parent);
+	Q_UNUSED(caption);
+	Q_UNUSED(directory);
+	Q_UNUSED(filter);
+	Q_UNUSED(selectedFilter);
+	return QString();
+#else
 	FileDialog dialog(parent, caption, directory, filter);
 	if (selectedFilter && !selectedFilter->isEmpty())
 		dialog.selectNameFilter(*selectedFilter);
@@ -160,6 +176,7 @@ QString FileDialog::getOpenFileName(QWidget *parent,
 		return dialog.selectedFiles().value(0);
 	}
 	return QString();
+#endif
 }
 
 
@@ -172,6 +189,10 @@ void FileDialog::clearSelection()
 
 QString FileDialog::openAudioFile(const QString& previousFile)
 {
+#ifdef __EMSCRIPTEN__
+	Q_UNUSED(previousFile);
+	return QString();
+#else
 	auto openFileDialog = FileDialog(nullptr, tr("Open audio file"));
 	auto dir = !previousFile.isEmpty() ? QFileInfo(PathUtil::toAbsolute(previousFile)).absolutePath() : ConfigManager::inst()->userSamplesDir();
 
@@ -214,6 +235,44 @@ QString FileDialog::openAudioFile(const QString& previousFile)
 	}
 
 	return "";
+#endif
+}
+
+void FileDialog::openAudioFileAsync(std::function<void(const QString&)> callback, const QString& previousFile)
+{
+#ifdef __EMSCRIPTEN__
+	Q_UNUSED(previousFile);
+	auto allFileTypes = QStringList{};
+	for (const auto& audioType : SampleDecoder::supportedAudioTypes())
+	{
+		allFileTypes.append(QString{"*.%1"}.arg(QString::fromStdString(audioType.extension)));
+	}
+	const QString nameFilter = QString{"Audio files (%1);;All files (*)"}.arg(allFileTypes.join(" "));
+	QFileDialog::getOpenFileContent(nameFilter, [callback = std::move(callback)](const QString& fileName, const QByteArray& fileContent) {
+		if (fileName.isEmpty() || fileContent.isEmpty() || !callback)
+		{
+			return;
+		}
+		const QString samplesDir = ConfigManager::inst()->userSamplesDir();
+		QDir().mkpath(samplesDir);
+		const QString destPath = QDir(samplesDir).filePath(QFileInfo(fileName).fileName());
+		QFile out(destPath);
+		if (!out.open(QIODevice::WriteOnly | QIODevice::Truncate))
+		{
+			qWarning("Failed to save uploaded audio file to %s", qPrintable(destPath));
+			return;
+		}
+		out.write(fileContent);
+		out.close();
+		callback(PathUtil::toShortestRelative(destPath));
+	});
+#else
+	const QString selected = openAudioFile(previousFile);
+	if (!selected.isEmpty() && callback)
+	{
+		callback(selected);
+	}
+#endif
 }
 
 QString FileDialog::openWaveformFile(const QString& previousFile)
