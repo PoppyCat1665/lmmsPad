@@ -330,7 +330,7 @@ PianoRoll::PianoRoll() :
 	setAttribute(Qt::WA_AcceptTouchEvents, true);
 	m_touchLongPressTimer = new QTimer(this);
 	m_touchLongPressTimer->setSingleShot(true);
-	m_touchLongPressTimer->setInterval(450);
+	m_touchLongPressTimer->setInterval(600);
 	connect(m_touchLongPressTimer, &QTimer::timeout, this, [this]() {
 		if (m_twoFingerPanning || m_touchLongPressFired)
 		{
@@ -1706,6 +1706,17 @@ void PianoRoll::mousePressEvent(QMouseEvent * me )
 
 	const auto pos = position(me);
 
+#if defined(__EMSCRIPTEN__) || defined(LMMS_TOUCH_UI)
+	if (me->button() == Qt::LeftButton)
+	{
+		m_touchLongPressFired = false;
+		if (m_touchLongPressTimer)
+		{
+			m_touchLongPressTimer->stop();
+		}
+	}
+#endif
+
 	// -- Knife
 	if (m_editMode == EditMode::Knife && me->button() == Qt::LeftButton)
 	{
@@ -2035,6 +2046,13 @@ void PianoRoll::mousePressEvent(QMouseEvent * me )
 
 					// play the note
 					testPlayNote( m_currentNote );
+#if defined(__EMSCRIPTEN__) || defined(LMMS_TOUCH_UI)
+					if (!is_new_note && me->source() != Qt::MouseEventNotSynthesized && m_touchLongPressTimer)
+					{
+						m_touchStartPos = pos;
+						m_touchLongPressTimer->start();
+					}
+#endif
 				}
 
 				Engine::getSong()->setModified();
@@ -2413,6 +2431,17 @@ void PianoRoll::computeSelectedNotes(bool shift)
 
 void PianoRoll::mouseReleaseEvent( QMouseEvent * me )
 {
+#if defined(__EMSCRIPTEN__) || defined(LMMS_TOUCH_UI)
+	if (m_touchLongPressTimer)
+	{
+		m_touchLongPressTimer->stop();
+	}
+	if (me->button() == Qt::LeftButton && m_touchLongPressFired)
+	{
+		m_touchLongPressFired = false;
+		return;
+	}
+#endif
 	m_drawingNewNote = nullptr; // Stop drawing new note if doing so
 
 	bool mustRepaint = false;
@@ -2532,6 +2561,18 @@ void PianoRoll::mouseMoveEvent( QMouseEvent * me )
 	}
 
 	const auto pos = position(me);
+
+#if defined(__EMSCRIPTEN__) || defined(LMMS_TOUCH_UI)
+	if (m_touchLongPressFired)
+	{
+		return;
+	}
+	if (m_touchLongPressTimer && m_touchLongPressTimer->isActive()
+		&& QLineF(m_touchStartPos, QPointF(pos)).length() > 10.0)
+	{
+		m_touchLongPressTimer->stop();
+	}
+#endif
 
 	if( m_action == Action::None && me->buttons() == 0 )
 	{
@@ -4355,36 +4396,6 @@ bool PianoRoll::event(QEvent* e)
 			te->accept();
 			return true;
 		}
-		else if (pts.size() == 1)
-		{
-#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
-			const QPointF p0 = pts.at(0).position();
-#else
-			const QPointF p0 = pts.at(0).pos();
-#endif
-			if (e->type() == QEvent::TouchBegin)
-			{
-				m_twoFingerPanning = false;
-				m_touchLongPressFired = false;
-				m_touchStartPos = p0;
-				if (m_touchLongPressTimer)
-				{
-					m_touchLongPressTimer->start();
-				}
-			}
-			else if (QLineF(m_touchStartPos, p0).length() > 10.0)
-			{
-				if (m_touchLongPressTimer)
-				{
-					m_touchLongPressTimer->stop();
-				}
-			}
-			if (m_touchLongPressFired)
-			{
-				te->accept();
-				return true;
-			}
-		}
 		break;
 	}
 	case QEvent::TouchEnd:
@@ -4393,10 +4404,9 @@ bool PianoRoll::event(QEvent* e)
 		{
 			m_touchLongPressTimer->stop();
 		}
-		if (m_twoFingerPanning || m_touchLongPressFired)
+		if (m_twoFingerPanning)
 		{
 			m_twoFingerPanning = false;
-			m_touchLongPressFired = false;
 			e->accept();
 			return true;
 		}
@@ -4413,6 +4423,14 @@ bool PianoRoll::event(QEvent* e)
 
 void PianoRoll::focusOutEvent( QFocusEvent * )
 {
+#if defined(__EMSCRIPTEN__) || defined(LMMS_TOUCH_UI)
+	if (m_touchLongPressTimer)
+	{
+		m_touchLongPressTimer->stop();
+	}
+	m_touchLongPressFired = false;
+	m_twoFingerPanning = false;
+#endif
 	if( hasValidMidiClip() )
 	{
 		for( int i = 0; i < NumKeys; ++i )

@@ -229,8 +229,8 @@
         }
       }
 
-      ['touchstart', 'pointerdown', 'mousedown', 'keydown'].forEach(function (evt) {
-        window.addEventListener(evt, unlockAudio, { passive: true });
+      ['touchstart', 'touchend', 'pointerdown', 'pointerup', 'mousedown', 'keydown'].forEach(function (evt) {
+        window.addEventListener(evt, unlockAudio, { capture: true, passive: true });
       });
       audioBanner.addEventListener('click', unlockAudio);
 
