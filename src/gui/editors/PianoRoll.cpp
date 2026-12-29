@@ -2652,9 +2652,11 @@ void PianoRoll::mouseMoveEvent( QMouseEvent * me )
 			&& (m_action == Action::MoveNote || m_action == Action::ResizeNote ) )
 		{
 #if defined(__EMSCRIPTEN__) || defined(LMMS_TOUCH_UI)
-			// handle moving notes and resizing them without retriggering audio
-			// when slight finger movement does not actually change the note's key.
+			// handle moving notes and resizing them without retriggering audio or
+			// repainting when slight finger movement does not change the note.
 			const int oldNoteKey = m_currentNote ? m_currentNote->key() : m_lastKey;
+			const TimePos oldNotePos = m_currentNote ? m_currentNote->pos() : TimePos(0);
+			const TimePos oldNoteLen = m_currentNote ? m_currentNote->length() : TimePos(0);
 			const bool quickResize = m_action == Action::MoveNote
 				&& (me->modifiers() & Qt::ShiftModifier) && !m_startedWithShift;
 
@@ -2678,6 +2680,16 @@ void PianoRoll::mouseMoveEvent( QMouseEvent * me )
 				pauseChordNotes(oldNoteKey);
 				m_currentNote->setIsPlaying(false);
 				testPlayNote(m_currentNote);
+			}
+
+			if (m_currentNote && !quickResize
+				&& m_currentNote->key() == oldNoteKey
+				&& m_currentNote->pos() == oldNotePos
+				&& m_currentNote->length() == oldNoteLen)
+			{
+				m_lastMouseX = pos.x();
+				m_lastMouseY = pos.y();
+				return;
 			}
 #else
 			// handle moving notes and resizing them
@@ -3211,6 +3223,7 @@ void PianoRoll::dragNotes(int x, int y, bool alt, bool shift, bool ctrl)
 
 	// get note-vector of current MIDI clip
 	const NoteVector & notes = m_midiClip->notes();
+	bool noteChanged = false;
 
 	if (m_action == Action::MoveNote)
 	{
@@ -3274,7 +3287,12 @@ void PianoRoll::dragNotes(int x, int y, bool alt, bool shift, bool ctrl)
 				{
 					ticks_new = 1;
 				}
-				note->setLength( TimePos( ticks_new ) );
+				const TimePos newLen( ticks_new );
+				if (note->length() != newLen)
+				{
+					noteChanged = true;
+				}
+				note->setLength( newLen );
 				m_lenOfNewNotes = note->length();
 			}
 			else
@@ -3285,6 +3303,10 @@ void PianoRoll::dragNotes(int x, int y, bool alt, bool shift, bool ctrl)
 				TimePos posTicks(note->oldPos().getTicks() + noteOffset);
 				int key_num = note->oldKey() + off_key;
 
+				if (note->pos() != posTicks || note->key() != key_num)
+				{
+					noteChanged = true;
+				}
 				note->setPos(posTicks);
 				note->setKey(key_num);
 			}
@@ -3412,6 +3434,12 @@ void PianoRoll::dragNotes(int x, int y, bool alt, bool shift, bool ctrl)
 		}
 	}
 
+#if defined(__EMSCRIPTEN__) || defined(LMMS_TOUCH_UI)
+	if (!noteChanged)
+	{
+		return;
+	}
+#endif
 	m_midiClip->updateLength();
 	m_midiClip->dataChanged();
 	Engine::getSong()->setModified();

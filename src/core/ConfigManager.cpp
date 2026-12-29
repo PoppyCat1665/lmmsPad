@@ -89,6 +89,12 @@ ConfigManager::ConfigManager() :
 #elif defined(__EMSCRIPTEN__)
 	QDir::addSearchPath("data", "/share/lmms/");
 	setValue("audioengine", "audiodev", "SDL (Simple DirectMedia Layer)");
+	// Emscripten SDL2 runs ScriptProcessorNode on the main thread; LMMS's desktop
+	// 256-frame (5.8 ms) default underruns easily during touch/paint events.
+	if (value("audioengine", "framesperaudiobuffer").toUInt() < 2048)
+	{
+		setValue("audioengine", "framesperaudiobuffer", "2048");
+	}
 #else
 	QDir::addSearchPath("data", qApp->applicationDirPath().section('/', 0, -2) + "/share/lmms/");
 #endif
