@@ -35,6 +35,9 @@
 #include <QScrollBar>
 #include <QStyleOption>
 #include <QToolTip>
+#if defined(__EMSCRIPTEN__) || defined(LMMS_TOUCH_UI)
+#include <QTouchEvent>
+#endif
 #include <cmath>
 
 #include "ActionGroup.h"
@@ -150,6 +153,9 @@ AutomationEditor::AutomationEditor() :
 	setMouseTracking( true );
 	setFocusPolicy( Qt::StrongFocus );
 	setFocus();
+#if defined(__EMSCRIPTEN__) || defined(LMMS_TOUCH_UI)
+	setAttribute(Qt::WA_AcceptTouchEvents, true);
+#endif
 }
 
 
@@ -1617,6 +1623,132 @@ void AutomationEditor::wheelEvent(QWheelEvent * we )
 							(we->angleDelta().x() + we->angleDelta().y()) / 30);
 	}
 }
+
+#if defined(__EMSCRIPTEN__) || defined(LMMS_TOUCH_UI)
+bool AutomationEditor::event(QEvent* e)
+{
+	switch (e->type())
+	{
+	case QEvent::TouchBegin:
+	case QEvent::TouchUpdate:
+	{
+		auto* te = static_cast<QTouchEvent*>(e);
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+		const auto& pts = te->points();
+#else
+		const auto& pts = te->touchPoints();
+#endif
+		if (pts.size() >= 2)
+		{
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+			const QPointF p0 = pts.at(0).position();
+			const QPointF p1 = pts.at(1).position();
+#else
+			const QPointF p0 = pts.at(0).pos();
+			const QPointF p1 = pts.at(1).pos();
+#endif
+			const QPointF mid = (p0 + p1) * 0.5;
+			const qreal distX = std::abs(p0.x() - p1.x());
+			const qreal distY = std::abs(p0.y() - p1.y());
+
+			if (!m_twoFingerPanning)
+			{
+				m_twoFingerPanning = true;
+				m_touchLastMidpoint = mid;
+				m_touchLastDistX = distX;
+				m_touchLastDistY = distY;
+			}
+			else
+			{
+				const qreal dx = mid.x() - m_touchLastMidpoint.x();
+				const qreal dy = mid.y() - m_touchLastMidpoint.y();
+
+				if (m_ppb > 0)
+				{
+					const int tickDelta = qRound(dx * TimePos::ticksPerBar() / m_ppb);
+					if (tickDelta != 0)
+					{
+						m_touchLastMidpoint.setX(mid.x());
+						m_leftRightScroll->setValue(m_leftRightScroll->value() - tickDelta);
+					}
+				}
+
+				const int yStep = qRound(dy);
+				if (yStep != 0)
+				{
+					m_touchLastMidpoint.setY(mid.y());
+					m_topBottomScroll->setValue(m_topBottomScroll->value() - yStep);
+				}
+
+				const qreal ratioX = (m_touchLastDistX > 16.0 && distX > 16.0) ? (distX / m_touchLastDistX) : 1.0;
+				const qreal ratioY = (m_touchLastDistY > 16.0 && distY > 16.0) ? (distY / m_touchLastDistY) : 1.0;
+				const qreal changeX = std::abs(ratioX - 1.0);
+				const qreal changeY = std::abs(ratioY - 1.0);
+
+				if (changeY > changeX && changeY >= 0.14)
+				{
+					int zy = m_zoomingYModel.value();
+					if (ratioY >= 1.14)
+					{
+						zy++;
+						m_touchLastDistY = distY;
+					}
+					else if (ratioY <= 0.86)
+					{
+						zy--;
+						m_touchLastDistY = distY;
+					}
+					zy = qBound(0, zy, m_zoomingYModel.size() - 1);
+					if (zy != m_zoomingYModel.value())
+					{
+						m_zoomingYModel.setValue(zy);
+					}
+				}
+				else if (changeX >= 0.12)
+				{
+					int zx = m_zoomingXModel.value();
+					if (ratioX >= 1.12)
+					{
+						zx++;
+						m_touchLastDistX = distX;
+					}
+					else if (ratioX <= 0.89)
+					{
+						zx--;
+						m_touchLastDistX = distX;
+					}
+					zx = qBound(0, zx, m_zoomingXModel.size() - 1);
+					if (zx != m_zoomingXModel.value())
+					{
+						const int mouseX = (static_cast<int>(mid.x()) - VALUES_WIDTH) * TimePos::ticksPerBar();
+						const int ticks = mouseX / m_ppb;
+						const int newTicks = mouseX / static_cast<int>(DEFAULT_PPB * m_zoomXLevels[zx]);
+						m_leftRightScroll->setValue(m_leftRightScroll->value() + ticks - newTicks);
+						m_zoomingXModel.setValue(zx);
+					}
+				}
+			}
+			te->accept();
+			return true;
+		}
+		m_twoFingerPanning = false;
+		break;
+	}
+	case QEvent::TouchEnd:
+	case QEvent::TouchCancel:
+		if (m_twoFingerPanning)
+		{
+			m_twoFingerPanning = false;
+			e->accept();
+			return true;
+		}
+		break;
+	default:
+		break;
+	}
+	return QWidget::event(e);
+}
+#endif
 
 
 

@@ -525,7 +525,8 @@ private:
 #if defined(__EMSCRIPTEN__) || defined(LMMS_TOUCH_UI)
 	bool m_twoFingerPanning = false;
 	QPointF m_touchLastMidpoint;
-	qreal m_touchLastDistance = 0.0;
+	qreal m_touchLastDistX = 0.0;
+	qreal m_touchLastDistY = 0.0;
 	qreal m_touchVertAccum = 0.0;
 	QPointF m_touchStartPos;
 	bool m_touchLongPressFired = false;

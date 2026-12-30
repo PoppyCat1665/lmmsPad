@@ -301,6 +301,14 @@ private:
 	QColor m_outOfBoundsShade;
 
 
+#if defined(__EMSCRIPTEN__) || defined(LMMS_TOUCH_UI)
+	bool event(QEvent* e) override;
+	bool m_twoFingerPanning = false;
+	QPointF m_touchLastMidpoint;
+	qreal m_touchLastDistX = 0.0;
+	qreal m_touchLastDistY = 0.0;
+#endif
+
 	friend class AutomationEditorWindow;
 
 

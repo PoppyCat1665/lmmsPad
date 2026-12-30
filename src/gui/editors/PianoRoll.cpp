@@ -4408,13 +4408,15 @@ bool PianoRoll::event(QEvent* e)
 			const QPointF p1 = pts.at(1).pos();
 #endif
 			const QPointF mid = (p0 + p1) * 0.5;
-			const qreal dist = QLineF(p0, p1).length();
+			const qreal distX = std::abs(p0.x() - p1.x());
+			const qreal distY = std::abs(p0.y() - p1.y());
 
 			if (!m_twoFingerPanning)
 			{
 				m_twoFingerPanning = true;
 				m_touchLastMidpoint = mid;
-				m_touchLastDistance = dist;
+				m_touchLastDistX = distX;
+				m_touchLastDistY = distY;
 				m_touchVertAccum = 0.0;
 			}
 			else
@@ -4442,28 +4444,51 @@ bool PianoRoll::event(QEvent* e)
 					m_topBottomScroll->setValue(m_topBottomScroll->value() - rows);
 				}
 
-				if (m_touchLastDistance > 10.0 && dist > 10.0)
+				const qreal ratioX = (m_touchLastDistX > 16.0 && distX > 16.0) ? (distX / m_touchLastDistX) : 1.0;
+				const qreal ratioY = (m_touchLastDistY > 16.0 && distY > 16.0) ? (distY / m_touchLastDistY) : 1.0;
+				const qreal changeX = std::abs(ratioX - 1.0);
+				const qreal changeY = std::abs(ratioY - 1.0);
+
+				if (changeY > changeX && changeY >= 0.14)
 				{
-					const qreal ratio = dist / m_touchLastDistance;
-					int z = m_zoomingModel.value();
-					if (ratio >= 1.12)
+					int zy = m_zoomingYModel.value();
+					if (ratioY >= 1.14)
 					{
-						z++;
-						m_touchLastDistance = dist;
+						zy++;
+						m_touchLastDistY = distY;
 					}
-					else if (ratio <= 0.89)
+					else if (ratioY <= 0.86)
 					{
-						z--;
-						m_touchLastDistance = dist;
+						zy--;
+						m_touchLastDistY = distY;
 					}
-					z = qBound(0, z, m_zoomingModel.size() - 1);
-					if (z != m_zoomingModel.value())
+					zy = qBound(0, zy, m_zoomingYModel.size() - 1);
+					if (zy != m_zoomingYModel.value())
+					{
+						m_zoomingYModel.setValue(zy);
+					}
+				}
+				else if (changeX >= 0.12)
+				{
+					int zx = m_zoomingModel.value();
+					if (ratioX >= 1.12)
+					{
+						zx++;
+						m_touchLastDistX = distX;
+					}
+					else if (ratioX <= 0.89)
+					{
+						zx--;
+						m_touchLastDistX = distX;
+					}
+					zx = qBound(0, zx, m_zoomingModel.size() - 1);
+					if (zx != m_zoomingModel.value())
 					{
 						const int x = (static_cast<int>(mid.x()) - m_whiteKeyWidth) * TimePos::ticksPerBar();
 						const int ticks = x / m_ppb;
-						const int newTicks = x / static_cast<int>(DEFAULT_PR_PPB * m_zoomLevels[z]);
+						const int newTicks = x / static_cast<int>(DEFAULT_PR_PPB * m_zoomLevels[zx]);
 						m_leftRightScroll->setValue(m_leftRightScroll->value() + ticks - newTicks);
-						m_zoomingModel.setValue(z);
+						m_zoomingModel.setValue(zx);
 					}
 				}
 			}
