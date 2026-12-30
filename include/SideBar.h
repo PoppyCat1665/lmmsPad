@@ -45,6 +45,9 @@ public:
 	~SideBar() override = default;
 
 	void appendTab( SideBarWidget * _sbw );
+#if defined(__EMSCRIPTEN__) || defined(LMMS_TOUCH_UI)
+	void ensureActiveTab();
+#endif
 
 
 private slots:

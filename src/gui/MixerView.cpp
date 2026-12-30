@@ -132,7 +132,11 @@ MixerView::MixerView(Mixer* mixer) :
 	channelArea->setWidget(m_channelAreaWidget);
 	channelArea->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
 	channelArea->setFrameStyle(QFrame::NoFrame);
+#if defined(__EMSCRIPTEN__) || defined(LMMS_TOUCH_UI)
+	channelArea->setMinimumWidth(0);
+#else
 	channelArea->setMinimumWidth(mixerChannelSize.width() * 6);
+#endif
 	channelArea->setWidgetResizable(true);
 
 	int const scrollBarExtent = style()->pixelMetric(QStyle::PM_ScrollBarExtent);
@@ -162,7 +166,11 @@ MixerView::MixerView(Mixer* mixer) :
 	// timer for updating faders
 	connect(mainWindow, &MainWindow::periodicUpdate, this, &MixerView::updateFaders);
 
+#if defined(__EMSCRIPTEN__) || defined(LMMS_TOUCH_UI)
+	layout()->setSizeConstraint(QLayout::SetNoConstraint);
+#else
 	layout()->setSizeConstraint(QLayout::SetMinimumSize);
+#endif
 
 	// add ourself to workspace
 	mainWindow->addWindowedWidget(this);

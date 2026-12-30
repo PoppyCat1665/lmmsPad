@@ -53,6 +53,9 @@ namespace lmms
 
 
 class MidiClip;
+#if defined(__EMSCRIPTEN__) || defined(LMMS_TOUCH_UI)
+class InstrumentTrack;
+#endif
 
 
 namespace gui
@@ -160,6 +163,23 @@ public:
 
 	int quantization() const;
 
+#if defined(__EMSCRIPTEN__) || defined(LMMS_TOUCH_UI)
+	bool isRecordSnapEnabled() const { return m_recordSnapEnabled; }
+	void setRecordSnapEnabled(bool enabled);
+	int recordSnapDiv() const { return m_recordSnapDiv; }
+	void setRecordSnapDiv(int denom);
+	bool isCountInEnabled() const { return m_countInEnabled; }
+	void setCountInEnabled(bool enabled);
+	bool isCountingIn() const { return m_countingIn; }
+	int countInRemainingBeats() const;
+	InstrumentTrack* resolveActiveInstrumentTrack() const;
+	MidiClip* ensureRecordMidiClip();
+	void startRecordSnapPlayback();
+	void beginRecordAccompanyNow();
+	void cancelCountIn();
+	void handleLiveNoteTriggerForRecordSnap();
+#endif
+
 protected:
 	enum class QuantizeAction
 	{
@@ -261,6 +281,9 @@ signals:
 	void ghostClipSet(bool);
 	void semiToneMarkerMenuScaleSetEnabled(bool);
 	void semiToneMarkerMenuChordSetEnabled(bool);
+#if defined(__EMSCRIPTEN__) || defined(LMMS_TOUCH_UI)
+	void recordSnapStateChanged();
+#endif
 
 
 private:
@@ -534,6 +557,25 @@ private:
 	bool m_activePointerIsPen = false;
 	EditMode m_preHoldEditMode = EditMode::Draw;
 	QTimer* m_touchLongPressTimer = nullptr;
+
+	bool m_recordSnapEnabled = false;
+	int m_recordSnapDiv = 16;
+	int m_recordSnapGridTicks = DefaultTicksPerBar / 16;
+	bool m_countInEnabled = false;
+	bool m_countingIn = false;
+	int m_countInBeat = 0;
+	int m_countInTotalBeats = 4;
+	QTimer* m_countInTimer = nullptr;
+
+	struct FlashedNote
+	{
+		TimePos pos;
+		int key;
+		TimePos length;
+		qint64 expireMs;
+	};
+	std::vector<FlashedNote> m_flashedNotes;
+	QTimer* m_flashTimer = nullptr;
 #endif
 
 	// qproperty fields
@@ -602,6 +644,23 @@ public:
 
 	bool isRecording() const;
 
+#if defined(__EMSCRIPTEN__) || defined(LMMS_TOUCH_UI)
+	bool isRecordSnapEnabled() const;
+	void setRecordSnapEnabled(bool enabled);
+	int recordSnapDiv() const;
+	void setRecordSnapDiv(int denom);
+	bool isCountInEnabled() const;
+	void setCountInEnabled(bool enabled);
+	bool isCountingIn() const;
+	int countInRemainingBeats() const;
+	InstrumentTrack* resolveActiveInstrumentTrack() const;
+	MidiClip* ensureRecordMidiClip();
+	void startRecordSnapPlayback();
+	void beginRecordAccompanyNow();
+	void cancelCountIn();
+	void handleLiveNoteTriggerForRecordSnap();
+#endif
+
 	/*! \brief Resets settings to default when e.g. creating a new project */
 	void reset();
 
@@ -620,6 +679,9 @@ public:
 
 signals:
 	void currentMidiClipChanged();
+#if defined(__EMSCRIPTEN__) || defined(LMMS_TOUCH_UI)
+	void recordSnapStateChanged();
+#endif
 
 
 private slots:

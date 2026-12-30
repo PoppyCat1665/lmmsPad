@@ -169,6 +169,17 @@ cp "${BUILD_DIR}/lmms.wasm" "${OUT_DIR}/"
 if [[ -f "${BUILD_DIR}/lmms.data" ]]; then
   cp "${BUILD_DIR}/lmms.data" "${OUT_DIR}/"
 fi
+if [[ -f "${ROOT_DIR}/web/touch-studio.js" ]]; then
+  cp "${ROOT_DIR}/web/touch-studio.js" "${OUT_DIR}/touch-studio.js"
+fi
+GDRIVE_CLIENT_ID="${GDRIVE_CLIENT_ID:-}" OUT_INDEX="${OUT_DIR}/index.html" python3 - <<'PY'
+import json, os, pathlib
+p = pathlib.Path(os.environ["OUT_INDEX"])
+cid = os.environ.get("GDRIVE_CLIENT_ID", "")
+text = p.read_text(encoding="utf-8")
+text = text.replace('"__LMMS_GDRIVE_CLIENT_ID__"', json.dumps(cid))
+p.write_text(text, encoding="utf-8")
+PY
 touch "${OUT_DIR}/.nojekyll"
 
 echo "==> Done! Static WASM output is in ${OUT_DIR}:"

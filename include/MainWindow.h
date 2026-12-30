@@ -36,6 +36,13 @@
 class QAction;
 class QDomElement;
 class QGridLayout;
+#if defined(__EMSCRIPTEN__) || defined(LMMS_TOUCH_UI)
+class QComboBox;
+class QPushButton;
+class QResizeEvent;
+class QSpinBox;
+class QStackedWidget;
+#endif
 
 namespace lmms
 {
@@ -44,6 +51,9 @@ namespace gui
 {
 
 class PluginView;
+#if defined(__EMSCRIPTEN__) || defined(LMMS_TOUCH_UI)
+class SideBar;
+#endif
 class SubWindow;
 class ToolButton;
 
@@ -140,6 +150,29 @@ public:
 
 	bool eventFilter(QObject* watched, QEvent* event) override;
 
+#if defined(__EMSCRIPTEN__) || defined(LMMS_TOUCH_UI)
+	enum class WorkspaceTab
+	{
+		Song,
+		Pattern,
+		Piano,
+		Mixer,
+		Automation
+	};
+
+	enum class DrawerPage
+	{
+		Assets,
+		ControllerRack
+	};
+
+	void activateWorkspaceTab(WorkspaceTab tab);
+	void toggleSlideOverDrawer(DrawerPage page);
+	void closeSlideOverDrawer();
+	bool isPrimaryTabbedWindow(const QWidget* w) const;
+	void syncCompactToolbarState();
+#endif
+
 signals:
 	void detachAllSubWindows(bool detached);
 
@@ -174,6 +207,14 @@ public slots:
 
 	void autoSave();
 
+#if defined(__EMSCRIPTEN__) || defined(LMMS_TOUCH_UI)
+	void onCompactPlayClicked();
+	void onCompactStopClicked();
+	void onCompactRecSnapToggled(bool checked);
+	void onCompactSnapChanged(int index);
+	void onCompactCountInToggled(bool checked);
+#endif
+
 private slots:
 	void onExportProjectMidi();
 
@@ -182,6 +223,9 @@ protected:
 	void keyPressEvent( QKeyEvent * _ke ) override;
 	void keyReleaseEvent( QKeyEvent * _ke ) override;
 	void timerEvent( QTimerEvent * _ev ) override;
+#if defined(__EMSCRIPTEN__) || defined(LMMS_TOUCH_UI)
+	void resizeEvent( QResizeEvent * event ) override;
+#endif
 
 
 private:
@@ -249,6 +293,41 @@ private:
 	SessionState m_session;
 	
 	bool maximized;
+
+#if defined(__EMSCRIPTEN__) || defined(LMMS_TOUCH_UI)
+	void layoutSlideOverDrawer();
+
+	QWidget* m_workspaceHost = nullptr;
+	QWidget* m_hiddenToolbarContainer = nullptr;
+	QWidget* m_drawerScrim = nullptr;
+	QWidget* m_drawerPanel = nullptr;
+	QStackedWidget* m_drawerStack = nullptr;
+	QWidget* m_drawerAssetsPage = nullptr;
+	QWidget* m_drawerRackPage = nullptr;
+	QPushButton* m_drawerTabAssetsBtn = nullptr;
+	QPushButton* m_drawerTabRackBtn = nullptr;
+	SideBar* m_sideBar = nullptr;
+
+	QPushButton* m_browserDrawerBtn = nullptr;
+	QPushButton* m_rackDrawerBtn = nullptr;
+	QPushButton* m_tabSongBtn = nullptr;
+	QPushButton* m_tabPatternBtn = nullptr;
+	QPushButton* m_tabPianoBtn = nullptr;
+	QPushButton* m_tabMixerBtn = nullptr;
+	QPushButton* m_tabAutoBtn = nullptr;
+	QPushButton* m_compactPlayBtn = nullptr;
+	QPushButton* m_compactStopBtn = nullptr;
+	QPushButton* m_compactRecSnapBtn = nullptr;
+	QComboBox* m_compactSnapCombo = nullptr;
+	QPushButton* m_compactCountInBtn = nullptr;
+	QSpinBox* m_compactTempoSpin = nullptr;
+	QPushButton* m_compactKeysBtn = nullptr;
+	QPushButton* m_compactDriveSaveBtn = nullptr;
+	QPushButton* m_compactDriveOpenBtn = nullptr;
+
+	WorkspaceTab m_activeTab = WorkspaceTab::Song;
+	DrawerPage m_activeDrawerPage = DrawerPage::Assets;
+#endif
 
 private slots:
 	void browseHelp();

@@ -73,6 +73,7 @@ jobs:
         env:
           QT6_HOST_PATH: ${{ runner.temp }}/qt-host/Qt/${{ env.QT_VERSION }}/gcc_64
           QT6_WASM_DIR: ${{ runner.temp }}/qt-wasm/Qt/${{ env.QT_VERSION }}/wasm_singlethread
+          GDRIVE_CLIENT_ID: ${{ vars.GDRIVE_CLIENT_ID || '' }}
         run: |
           chmod +x ./build-wasm.sh
           ./build-wasm.sh

@@ -43,6 +43,7 @@
 #include <QStyleOption>
 #include <QToolButton>
 #if defined(__EMSCRIPTEN__) || defined(LMMS_TOUCH_UI)
+#include <QDateTime>
 #include <QLineF>
 #include <QTimer>
 #include <QTabletEvent>
@@ -65,6 +66,12 @@
 #include "GuiApplication.h"
 #include "FontHelper.h"
 #include "InstrumentTrack.h"
+#if defined(__EMSCRIPTEN__) || defined(LMMS_TOUCH_UI)
+#include "InstrumentTrackView.h"
+#include "InstrumentTrackWindow.h"
+#include "Metronome.h"
+#include "WasmBridge.h"
+#endif
 #include "KeyboardShortcuts.h"
 #include "lmms_math.h"
 #include "MainWindow.h"
@@ -490,6 +497,39 @@ PianoRoll::PianoRoll() :
 
 	// trigger a redraw if keymap definitions change (different keys may become disabled)
 	connect(Engine::getSong(), SIGNAL(keymapListChanged(int)), this, SLOT(update()));
+
+#if defined(__EMSCRIPTEN__) || defined(LMMS_TOUCH_UI)
+	m_countInTimer = new QTimer(this);
+	connect(m_countInTimer, &QTimer::timeout, this, [this]() {
+		++m_countInBeat;
+		if (m_countInBeat < m_countInTotalBeats)
+		{
+			Engine::getSong()->metronome().playClick(false);
+			emit recordSnapStateChanged();
+			wasmBridgeNotifyState();
+		}
+		else
+		{
+			m_countInTimer->stop();
+			m_countingIn = false;
+			emit recordSnapStateChanged();
+			wasmBridgeNotifyState();
+			beginRecordAccompanyNow();
+		}
+	});
+
+	m_flashTimer = new QTimer(this);
+	m_flashTimer->setInterval(33);
+	connect(m_flashTimer, &QTimer::timeout, this, [this]() {
+		const qint64 now = QDateTime::currentMSecsSinceEpoch();
+		std::erase_if(m_flashedNotes, [now](const FlashedNote& fn) { return fn.expireMs <= now; });
+		if (m_flashedNotes.empty())
+		{
+			m_flashTimer->stop();
+		}
+		update();
+	});
+#endif
 }
 
 
@@ -916,6 +956,9 @@ void PianoRoll::setCurrentMidiClip( MidiClip* newMidiClip )
 
 		update();
 		emit currentMidiClipChanged();
+#if defined(__EMSCRIPTEN__) || defined(LMMS_TOUCH_UI)
+		wasmBridgeNotifyState();
+#endif
 		return;
 	}
 
@@ -968,6 +1011,9 @@ void PianoRoll::setCurrentMidiClip( MidiClip* newMidiClip )
 
 	update();
 	emit currentMidiClipChanged();
+#if defined(__EMSCRIPTEN__) || defined(LMMS_TOUCH_UI)
+	wasmBridgeNotifyState();
+#endif
 }
 
 
@@ -4013,6 +4059,34 @@ void PianoRoll::paintEvent(QPaintEvent * pe )
 			}
 		}
 
+#if defined(__EMSCRIPTEN__) || defined(LMMS_TOUCH_UI)
+		if (!m_flashedNotes.empty())
+		{
+			const qint64 nowMs = QDateTime::currentMSecsSinceEpoch();
+			p.save();
+			p.setRenderHint(QPainter::Antialiasing, true);
+			for (const FlashedNote& fn : m_flashedNotes)
+			{
+				const qint64 remaining = fn.expireMs - nowMs;
+				if (remaining <= 0) { continue; }
+				if (fn.key <= bottomKey || fn.key > topKey) { continue; }
+				const int fnWidth = std::max(6, static_cast<int>(fn.length) * m_ppb / TimePos::ticksPerBar());
+				const int fnX = (static_cast<int>(fn.pos) - m_currentPosition) * m_ppb / TimePos::ticksPerBar();
+				if (!(fnX + fnWidth >= 0 && fnX <= width() - m_whiteKeyWidth)) { continue; }
+				const float alpha = std::clamp(static_cast<float>(remaining) / 420.0f, 0.0f, 1.0f);
+				const QRectF flashRect(
+					fnX + m_whiteKeyWidth,
+					noteYPos(fn.key),
+					fnWidth,
+					std::max(4, m_keyLineHeight - 1));
+				p.setBrush(QColor(52, 211, 153, static_cast<int>(alpha * 210.0f)));
+				p.setPen(QPen(QColor(236, 253, 245, static_cast<int>(alpha * 245.0f)), 2.0));
+				p.drawRoundedRect(flashRect, 3.0, 3.0);
+			}
+			p.restore();
+		}
+#endif
+
 		// draw clip bounds
 		p.fillRect(
 			xCoordOfTick(m_midiClip->length() - m_midiClip->startTimeOffset()),
@@ -4621,8 +4695,209 @@ Song::PlayMode PianoRoll::desiredPlayModeForAccompany() const
 
 
 
+#if defined(__EMSCRIPTEN__) || defined(LMMS_TOUCH_UI)
+void PianoRoll::setRecordSnapEnabled(bool enabled)
+{
+	if (m_recordSnapEnabled == enabled) { return; }
+	m_recordSnapEnabled = enabled;
+	if (!enabled && m_countingIn)
+	{
+		cancelCountIn();
+	}
+	emit recordSnapStateChanged();
+}
+
+void PianoRoll::setRecordSnapDiv(int denom)
+{
+	if (denom != 4 && denom != 8 && denom != 16 && denom != 32) { return; }
+	m_recordSnapDiv = denom;
+	m_recordSnapGridTicks = std::max(1, DefaultTicksPerBar / denom);
+	emit recordSnapStateChanged();
+}
+
+void PianoRoll::setCountInEnabled(bool enabled)
+{
+	m_countInEnabled = enabled;
+	if (!enabled && m_countingIn)
+	{
+		cancelCountIn();
+	}
+	emit recordSnapStateChanged();
+}
+
+int PianoRoll::countInRemainingBeats() const
+{
+	if (!m_countingIn) { return 0; }
+	return std::max(0, m_countInTotalBeats - m_countInBeat);
+}
+
+InstrumentTrack* PianoRoll::resolveActiveInstrumentTrack() const
+{
+	if (hasValidMidiClip() && m_midiClip->instrumentTrack())
+	{
+		return m_midiClip->instrumentTrack();
+	}
+	if (auto* itw = InstrumentTrackView::topLevelInstrumentTrackWindow())
+	{
+		if (itw->model()) { return itw->model(); }
+	}
+	for (auto* track : Engine::getSong()->tracks())
+	{
+		if (track->type() == Track::Type::Instrument)
+		{
+			return static_cast<InstrumentTrack*>(track);
+		}
+	}
+	for (auto* track : Engine::patternStore()->tracks())
+	{
+		if (track->type() == Track::Type::Instrument)
+		{
+			return static_cast<InstrumentTrack*>(track);
+		}
+	}
+	return nullptr;
+}
+
+MidiClip* PianoRoll::ensureRecordMidiClip()
+{
+	if (hasValidMidiClip())
+	{
+		return m_midiClip;
+	}
+
+	InstrumentTrack* targetTrack = nullptr;
+	if (auto* itw = InstrumentTrackView::topLevelInstrumentTrackWindow())
+	{
+		if (itw->model() && itw->model()->trackContainer() == Engine::getSong())
+		{
+			targetTrack = itw->model();
+		}
+	}
+	if (!targetTrack)
+	{
+		for (auto* track : Engine::getSong()->tracks())
+		{
+			if (track->type() == Track::Type::Instrument)
+			{
+				targetTrack = static_cast<InstrumentTrack*>(track);
+				break;
+			}
+		}
+	}
+	if (!targetTrack)
+	{
+		targetTrack = resolveActiveInstrumentTrack();
+	}
+	if (!targetTrack)
+	{
+		return nullptr;
+	}
+
+	const TimePos songPlayPos = Engine::getSong()->getPlayPos(Song::PlayMode::Song);
+	MidiClip* foundClip = nullptr;
+	MidiClip* firstClip = nullptr;
+	for (auto* clip : targetTrack->getClips())
+	{
+		auto* mc = static_cast<MidiClip*>(clip);
+		if (!firstClip) { firstClip = mc; }
+		if (songPlayPos >= mc->startPosition() && songPlayPos < mc->endPosition())
+		{
+			foundClip = mc;
+			break;
+		}
+	}
+
+	MidiClip* chosen = foundClip ? foundClip : firstClip;
+	if (!chosen)
+	{
+		const TimePos startPos = songPlayPos > 0 ? songPlayPos.toAbsoluteBar() : TimePos(0);
+		chosen = static_cast<MidiClip*>(targetTrack->createClip(startPos));
+	}
+
+	if (chosen && getGUI() && getGUI()->pianoRoll())
+	{
+		getGUI()->pianoRoll()->setCurrentMidiClip(chosen);
+	}
+	return chosen;
+}
+
+void PianoRoll::cancelCountIn()
+{
+	if (m_countInTimer && m_countInTimer->isActive())
+	{
+		m_countInTimer->stop();
+	}
+	if (m_countingIn)
+	{
+		m_countingIn = false;
+		m_countInBeat = 0;
+		emit recordSnapStateChanged();
+		wasmBridgeNotifyState();
+	}
+}
+
+void PianoRoll::beginRecordAccompanyNow()
+{
+	if (!ensureRecordMidiClip()) { return; }
+	recordAccompany();
+	emit recordSnapStateChanged();
+	wasmBridgeNotifyState();
+}
+
+void PianoRoll::startRecordSnapPlayback()
+{
+	if (!ensureRecordMidiClip()) { return; }
+	if (m_countingIn) { cancelCountIn(); }
+
+	if (m_countInEnabled)
+	{
+		if (Engine::getSong()->isPlaying())
+		{
+			stop();
+		}
+		m_countInTotalBeats = std::max(1, Engine::getSong()->getTimeSigModel().getNumerator());
+		const int denom = std::max(1, Engine::getSong()->getTimeSigModel().getDenominator());
+		const int bpm = std::max(10, Engine::getSong()->getTempo());
+		const int beatMs = std::max(100, qRound(60000.0 * (4.0 / static_cast<double>(denom)) / static_cast<double>(bpm)));
+		m_countingIn = true;
+		m_countInBeat = 0;
+		Engine::getSong()->metronome().playClick(true);
+		m_countInTimer->start(beatMs);
+		emit recordSnapStateChanged();
+		wasmBridgeNotifyState();
+	}
+	else
+	{
+		beginRecordAccompanyNow();
+	}
+}
+
+void PianoRoll::handleLiveNoteTriggerForRecordSnap()
+{
+	if (!m_recordSnapEnabled || Engine::getSong()->isPlaying() || m_countingIn)
+	{
+		return;
+	}
+	if (m_countInEnabled)
+	{
+		startRecordSnapPlayback();
+	}
+	else
+	{
+		beginRecordAccompanyNow();
+	}
+}
+#endif
+
 void PianoRoll::play()
 {
+#if defined(__EMSCRIPTEN__) || defined(LMMS_TOUCH_UI)
+	if (m_recordSnapEnabled && !Engine::getSong()->isPlaying())
+	{
+		startRecordSnapPlayback();
+		return;
+	}
+#endif
 	if( ! hasValidMidiClip() )
 	{
 		return;
@@ -4727,6 +5002,10 @@ bool PianoRoll::toggleStepRecording()
 
 void PianoRoll::stop()
 {
+#if defined(__EMSCRIPTEN__) || defined(LMMS_TOUCH_UI)
+	cancelCountIn();
+	m_recordingNotes.clear();
+#endif
 	Engine::getSong()->stop();
 	m_recording = false;
 	m_scrollBack = m_timeLine->autoScroll() != TimeLineWidget::AutoScrollState::Disabled;
@@ -4737,6 +5016,10 @@ void PianoRoll::stop()
 	songEditor->positionLine()->setRecording(false);
 	m_timeLine->setRecording(false);
 	m_positionLine->setRecording(false);
+#if defined(__EMSCRIPTEN__) || defined(LMMS_TOUCH_UI)
+	emit recordSnapStateChanged();
+	wasmBridgeNotifyState();
+#endif
 }
 
 
@@ -4759,6 +5042,12 @@ void PianoRoll::startRecordNote(const Note & n )
 			Note n1( 1, Engine::getSong()->getPlayPos(
 						Engine::getSong()->playMode() ) - sub,
 					n.key(), n.getVolume(), n.getPanning() );
+#if defined(__EMSCRIPTEN__) || defined(LMMS_TOUCH_UI)
+			if (m_recordSnapEnabled && n1.pos() < 0 && n1.pos() >= -m_recordSnapGridTicks / 2)
+			{
+				n1.setPos(TimePos(0));
+			}
+#endif
 			if( n1.pos() >= 0 )
 			{
 				m_recordingNotes << n1;
@@ -4790,6 +5079,51 @@ void PianoRoll::finishRecordNote(const Note & n )
 			{
 				if( it->key() == n.key() )
 				{
+#if defined(__EMSCRIPTEN__) || defined(LMMS_TOUCH_UI)
+					if (m_recordSnapEnabled)
+					{
+						const int gridTicks = std::max(1, m_recordSnapGridTicks);
+						TimePos sub;
+						if (Engine::getSong()->playMode() == Song::PlayMode::Song)
+						{
+							sub = m_midiClip->startPosition();
+						}
+						const TimePos nowRelPos = Engine::getSong()->getPlayPos(Engine::getSong()->playMode()) - sub;
+						const int tickElapsed = std::max(0, static_cast<int>(nowRelPos) - static_cast<int>(it->pos()));
+						const TimePos rawLen(std::max<int>(n.length(), tickElapsed));
+
+						Note n1(rawLen, it->pos(),
+								it->key(), it->getVolume(),
+								it->getPanning(), n.detuning());
+						n1.quantizePos(gridTicks);
+						if (n1.pos() < 0)
+						{
+							n1.setPos(TimePos(0));
+						}
+						n1.quantizeLength(gridTicks);
+						if (n1.length() < TimePos(gridTicks))
+						{
+							n1.setLength(TimePos(gridTicks));
+						}
+						Note* added = m_midiClip->addNote(n1, false);
+						if (added)
+						{
+							m_flashedNotes.push_back(FlashedNote{
+								added->pos(),
+								added->key(),
+								added->length(),
+								QDateTime::currentMSecsSinceEpoch() + 420
+							});
+							if (m_flashTimer && !m_flashTimer->isActive())
+							{
+								m_flashTimer->start();
+							}
+						}
+						update();
+						m_recordingNotes.erase(it);
+						break;
+					}
+#endif
 					Note n1(n.length(), it->pos(),
 							it->key(), it->getVolume(),
 							it->getPanning(), n.detuning());
@@ -5786,6 +6120,9 @@ PianoRollWindow::PianoRollWindow() :
 	// Connections
 	connect( m_editor, SIGNAL(currentMidiClipChanged()), this, SIGNAL(currentMidiClipChanged()));
 	connect( m_editor, SIGNAL(currentMidiClipChanged()), this, SLOT(updateAfterMidiClipChange()));
+#if defined(__EMSCRIPTEN__) || defined(LMMS_TOUCH_UI)
+	connect(m_editor, &PianoRoll::recordSnapStateChanged, this, &PianoRollWindow::recordSnapStateChanged);
+#endif
 }
 
 
@@ -5832,6 +6169,23 @@ bool PianoRollWindow::isRecording() const
 {
 	return m_editor->isRecording();
 }
+
+#if defined(__EMSCRIPTEN__) || defined(LMMS_TOUCH_UI)
+bool PianoRollWindow::isRecordSnapEnabled() const { return m_editor->isRecordSnapEnabled(); }
+void PianoRollWindow::setRecordSnapEnabled(bool enabled) { m_editor->setRecordSnapEnabled(enabled); }
+int PianoRollWindow::recordSnapDiv() const { return m_editor->recordSnapDiv(); }
+void PianoRollWindow::setRecordSnapDiv(int denom) { m_editor->setRecordSnapDiv(denom); }
+bool PianoRollWindow::isCountInEnabled() const { return m_editor->isCountInEnabled(); }
+void PianoRollWindow::setCountInEnabled(bool enabled) { m_editor->setCountInEnabled(enabled); }
+bool PianoRollWindow::isCountingIn() const { return m_editor->isCountingIn(); }
+int PianoRollWindow::countInRemainingBeats() const { return m_editor->countInRemainingBeats(); }
+InstrumentTrack* PianoRollWindow::resolveActiveInstrumentTrack() const { return m_editor->resolveActiveInstrumentTrack(); }
+MidiClip* PianoRollWindow::ensureRecordMidiClip() { return m_editor->ensureRecordMidiClip(); }
+void PianoRollWindow::startRecordSnapPlayback() { m_editor->startRecordSnapPlayback(); }
+void PianoRollWindow::beginRecordAccompanyNow() { m_editor->beginRecordAccompanyNow(); }
+void PianoRollWindow::cancelCountIn() { m_editor->cancelCountIn(); }
+void PianoRollWindow::handleLiveNoteTriggerForRecordSnap() { m_editor->handleLiveNoteTriggerForRecordSnap(); }
+#endif
 
 
 

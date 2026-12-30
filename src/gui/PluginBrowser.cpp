@@ -40,6 +40,11 @@
 #include "StringPairDrag.h"
 #include "TrackContainerView.h"
 #include "PluginFactory.h"
+#if defined(__EMSCRIPTEN__) || defined(LMMS_TOUCH_UI)
+#include "GuiApplication.h"
+#include "MainWindow.h"
+#include "TextFloat.h"
+#endif
 
 namespace lmms::gui
 {
@@ -287,6 +292,16 @@ void PluginDescWidget::mousePressEvent( QMouseEvent * _me )
 	Engine::setDndPluginKey(&m_pluginKey);
 	if ( _me->button() == Qt::LeftButton )
 	{
+#if defined(__EMSCRIPTEN__) || defined(LMMS_TOUCH_UI)
+		openInNewInstrumentTrack(QString::fromUtf8(m_pluginKey.desc->name));
+		if (getGUI() && getGUI()->mainWindow())
+		{
+			getGUI()->mainWindow()->closeSlideOverDrawer();
+		}
+		TextFloat::displayMessage(tr("Instrument added"), m_pluginKey.displayName(), m_logo, 1400);
+		leaveEvent(_me);
+		return;
+#endif
 		new StringPairDrag("instrument",
 			QString::fromUtf8(m_pluginKey.desc->name), m_logo, this);
 		leaveEvent( _me );

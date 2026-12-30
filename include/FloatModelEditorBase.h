@@ -211,6 +211,10 @@ protected:
 
 	QPoint m_lastMousePos; //!< mouse position in last mouseMoveEvent
 	float m_leftOver;
+#if defined(__EMSCRIPTEN__) || defined(LMMS_TOUCH_UI)
+	QPoint m_dragOriginPos;
+	bool m_fineTuneActive = false;
+#endif
 
 private slots:
 	virtual void enterValue();

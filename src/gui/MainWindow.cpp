@@ -34,6 +34,19 @@
 #include <QMessageBox>
 #include <QShortcut>
 #include <QSplitter>
+#if defined(__EMSCRIPTEN__) || defined(LMMS_TOUCH_UI)
+#include <QComboBox>
+#include <QHBoxLayout>
+#include <QPushButton>
+#include <QResizeEvent>
+#include <QSignalBlocker>
+#include <QSpinBox>
+#include <QStackedWidget>
+#include <QStyle>
+#include <QToolButton>
+#include <QVBoxLayout>
+#include "WasmBridge.h"
+#endif
 
 #include "AboutDialog.h"
 #include "AutomationEditor.h"
@@ -95,6 +108,199 @@ MainWindow::MainWindow() :
 	vbox->setSpacing( 0 );
 	vbox->setContentsMargins(0, 0, 0, 0);
 
+	ConfigManager* confMgr = ConfigManager::inst();
+
+#if defined(__EMSCRIPTEN__) || defined(LMMS_TOUCH_UI)
+	m_hiddenToolbarContainer = new QWidget(this);
+	m_hiddenToolbarContainer->hide();
+
+	// Single compact 44px top bar (populated in finalize())
+	m_toolBar = new QWidget(main_widget);
+	m_toolBar->setObjectName("compactTopBar");
+	m_toolBar->setFixedHeight(44);
+	m_toolBar->setStyleSheet(
+		"#compactTopBar { background-color: #11161d; border-bottom: 1px solid #26303d; }"
+		"#compactTopBar QPushButton, #compactTopBar QToolButton {"
+		"  background-color: #1b222c; color: #dbe4ee; border: 1px solid #2c3746;"
+		"  border-radius: 6px; padding: 3px 8px; font-size: 12px; font-weight: 600; min-height: 24px;"
+		"}"
+		"#compactTopBar QPushButton:hover, #compactTopBar QToolButton:hover { background-color: #242e3b; }"
+		"#compactTopBar QPushButton:checked, #compactTopBar QToolButton:checked {"
+		"  background-color: #10b981; color: #071410; border-color: #34d399;"
+		"}"
+		"#compactTopBar QPushButton#recSnapBtn:checked {"
+		"  background-color: #dc2626; color: #fff5f5; border-color: #f87171;"
+		"}"
+		"#compactTopBar QPushButton#playBtn[playing=\"true\"] {"
+		"  background-color: #10b981; color: #071410; border-color: #34d399;"
+		"}"
+		"#compactTopBar QComboBox, #compactTopBar QSpinBox {"
+		"  background-color: #1b222c; color: #e6edf3; border: 1px solid #2c3746;"
+		"  border-radius: 6px; padding: 2px 6px; font-size: 12px; min-height: 24px;"
+		"}"
+		"#compactTopBar QComboBox::drop-down { border: 0; width: 16px; }"
+		"#compactTopBar QSpinBox::up-button, #compactTopBar QSpinBox::down-button { width: 16px; }"
+		"#compactTopBar QPushButton#driveSaveBtn {"
+		"  background-color: #163029; color: #6ee7b7; border-color: #255b49;"
+		"}"
+		"#compactTopBar QPushButton#driveOpenBtn {"
+		"  background-color: #162638; color: #93c5fd; border-color: #254463;"
+		"}"
+	);
+	m_toolBarLayout = nullptr;
+
+	// Full-width workspace host with overlay slide-over drawer
+	m_workspaceHost = new QWidget(main_widget);
+	auto hostLayout = new QVBoxLayout(m_workspaceHost);
+	hostLayout->setSpacing(0);
+	hostLayout->setContentsMargins(0, 0, 0, 0);
+
+	m_workspace = new MovableQMdiArea(m_workspaceHost);
+	m_workspace->setOption(QMdiArea::DontMaximizeSubWindowOnActivation);
+	m_workspace->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+	m_workspace->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+	m_workspace->setBackground(QBrush(QColor("#14171a")));
+	hostLayout->addWidget(m_workspace);
+
+	m_workspaceHost->installEventFilter(this);
+
+	// Scrim overlay behind slide-over drawer
+	m_drawerScrim = new QWidget(m_workspaceHost);
+	m_drawerScrim->setStyleSheet("background-color: rgba(8, 11, 15, 0.56);");
+	m_drawerScrim->hide();
+	m_drawerScrim->installEventFilter(this);
+
+	// Collapsible slide-over drawer hosting SideBar / Asset Browser and Controller Rack
+	m_drawerPanel = new QWidget(m_workspaceHost);
+	m_drawerPanel->setObjectName("slideOverDrawer");
+	m_drawerPanel->setStyleSheet(
+		"#slideOverDrawer { background-color: #181d24; border-right: 1px solid #2b3440; }"
+		"#drawerHeader { background-color: #12161c; border-bottom: 1px solid #262e38; }"
+		"#drawerHeader QPushButton {"
+		"  background-color: #1c242e; color: #cbd5e1; border: 1px solid #2c3746;"
+		"  border-radius: 6px; padding: 3px 10px; font-size: 12px; font-weight: 600;"
+		"}"
+		"#drawerHeader QPushButton:checked {"
+		"  background-color: #10b981; color: #071410; border-color: #34d399;"
+		"}"
+	);
+	m_drawerPanel->hide();
+
+	auto drawerLayout = new QVBoxLayout(m_drawerPanel);
+	drawerLayout->setSpacing(0);
+	drawerLayout->setContentsMargins(0, 0, 0, 0);
+
+	auto drawerHeader = new QWidget(m_drawerPanel);
+	drawerHeader->setObjectName("drawerHeader");
+	drawerHeader->setFixedHeight(38);
+	auto drawerHeaderLayout = new QHBoxLayout(drawerHeader);
+	drawerHeaderLayout->setContentsMargins(8, 4, 8, 4);
+	drawerHeaderLayout->setSpacing(6);
+
+	m_drawerTabAssetsBtn = new QPushButton(tr("Assets"), drawerHeader);
+	m_drawerTabAssetsBtn->setCheckable(true);
+	m_drawerTabAssetsBtn->setChecked(true);
+	connect(m_drawerTabAssetsBtn, &QPushButton::clicked, this, [this]() {
+		m_activeDrawerPage = DrawerPage::Assets;
+		if (m_drawerStack) { m_drawerStack->setCurrentIndex(0); }
+		if (m_drawerTabAssetsBtn) { m_drawerTabAssetsBtn->setChecked(true); }
+		if (m_drawerTabRackBtn) { m_drawerTabRackBtn->setChecked(false); }
+		if (m_browserDrawerBtn) { m_browserDrawerBtn->setChecked(true); }
+		if (m_rackDrawerBtn) { m_rackDrawerBtn->setChecked(false); }
+		if (m_sideBar) { m_sideBar->ensureActiveTab(); }
+	});
+
+	m_drawerTabRackBtn = new QPushButton(tr("Controller Rack"), drawerHeader);
+	m_drawerTabRackBtn->setCheckable(true);
+	connect(m_drawerTabRackBtn, &QPushButton::clicked, this, [this]() {
+		m_activeDrawerPage = DrawerPage::ControllerRack;
+		if (m_drawerStack) { m_drawerStack->setCurrentIndex(1); }
+		if (m_drawerTabAssetsBtn) { m_drawerTabAssetsBtn->setChecked(false); }
+		if (m_drawerTabRackBtn) { m_drawerTabRackBtn->setChecked(true); }
+		if (m_browserDrawerBtn) { m_browserDrawerBtn->setChecked(false); }
+		if (m_rackDrawerBtn) { m_rackDrawerBtn->setChecked(true); }
+	});
+
+	auto drawerCloseBtn = new QPushButton(QStringLiteral("\u2715"), drawerHeader);
+	drawerCloseBtn->setFixedWidth(30);
+	connect(drawerCloseBtn, &QPushButton::clicked, this, [this]() { closeSlideOverDrawer(); });
+
+	drawerHeaderLayout->addWidget(m_drawerTabAssetsBtn);
+	drawerHeaderLayout->addWidget(m_drawerTabRackBtn);
+	drawerHeaderLayout->addStretch(1);
+	drawerHeaderLayout->addWidget(drawerCloseBtn);
+	drawerLayout->addWidget(drawerHeader);
+
+	m_drawerStack = new QStackedWidget(m_drawerPanel);
+	m_drawerAssetsPage = new QWidget(m_drawerStack);
+	auto assetsLayout = new QHBoxLayout(m_drawerAssetsPage);
+	assetsLayout->setSpacing(0);
+	assetsLayout->setContentsMargins(0, 0, 0, 0);
+
+	m_sideBar = new SideBar(Qt::Vertical, m_drawerAssetsPage);
+	auto sideBarContentWidget = new QWidget(m_drawerAssetsPage);
+	auto sideBarContentLayout = new QVBoxLayout(sideBarContentWidget);
+	sideBarContentLayout->setSpacing(0);
+	sideBarContentLayout->setContentsMargins(0, 0, 0, 0);
+
+	auto addDrawerBrowserTab = [this, sideBarContentWidget, sideBarContentLayout](SideBarWidget* sbw) {
+		m_sideBar->appendTab(sbw);
+		sideBarContentLayout->addWidget(sbw);
+	};
+
+	emit initProgress(tr("Preparing plugin browser"));
+	addDrawerBrowserTab(new PluginBrowser(sideBarContentWidget));
+	emit initProgress(tr("Preparing file browsers"));
+
+	addDrawerBrowserTab(new FileBrowser(FileBrowser::Type::Favorites, ConfigManager::inst()->favoriteItems().join("*"), FileItem::defaultFilters(), "My Favorites",
+		embed::getIconPixmap("star").transformed(QTransform().rotate(90)), sideBarContentWidget, false, "", ""));
+
+	addDrawerBrowserTab(new FileBrowser(FileBrowser::Type::Normal,
+		confMgr->userProjectsDir() + "*" + confMgr->factoryProjectsDir(), "*.mmp *.mmpz *.xml *.mid *.mpt",
+		tr("My Projects"), embed::getIconPixmap("project_file").transformed(QTransform().rotate(90)), sideBarContentWidget, false,
+		confMgr->userProjectsDir(), confMgr->factoryProjectsDir()));
+
+	addDrawerBrowserTab(new FileBrowser(FileBrowser::Type::Normal,
+		confMgr->userSamplesDir() + "*" + confMgr->factorySamplesDir(), FileItem::defaultFilters(), tr("My Samples"),
+		embed::getIconPixmap("sample_file").transformed(QTransform().rotate(90)), sideBarContentWidget, false,
+		confMgr->userSamplesDir(), confMgr->factorySamplesDir()));
+
+	addDrawerBrowserTab(new FileBrowser(FileBrowser::Type::Normal,
+		confMgr->userPresetsDir() + "*" + confMgr->factoryPresetsDir(), "*.xpf *.cs.xml *.xiz *.lv2", tr("My Presets"),
+		embed::getIconPixmap("preset_file").transformed(QTransform().rotate(90)), sideBarContentWidget, false,
+		confMgr->userPresetsDir(), confMgr->factoryPresetsDir()));
+
+	addDrawerBrowserTab(new FileBrowser(FileBrowser::Type::Normal, QDir::homePath(), FileItem::defaultFilters(),
+		tr("My Home"), embed::getIconPixmap("home").transformed(QTransform().rotate(90)), sideBarContentWidget, false));
+
+	QStringList root_paths;
+	QString title = tr("Root Directory");
+	QFileInfoList drives = QDir::drives();
+	for (const QFileInfo& drive : drives)
+	{
+		root_paths += drive.absolutePath();
+	}
+	addDrawerBrowserTab(new FileBrowser(FileBrowser::Type::Normal, root_paths.join("*"), FileItem::defaultFilters(), title,
+		embed::getIconPixmap("computer").transformed(QTransform().rotate(90)), sideBarContentWidget, false));
+
+	assetsLayout->addWidget(m_sideBar);
+	assetsLayout->addWidget(sideBarContentWidget, 1);
+
+	m_drawerRackPage = new QWidget(m_drawerStack);
+	auto rackLayout = new QVBoxLayout(m_drawerRackPage);
+	rackLayout->setSpacing(0);
+	rackLayout->setContentsMargins(4, 4, 4, 4);
+
+	m_drawerStack->addWidget(m_drawerAssetsPage);
+	m_drawerStack->addWidget(m_drawerRackPage);
+	drawerLayout->addWidget(m_drawerStack, 1);
+
+	emit initProgress(tr("Loading background picture"));
+
+	vbox->addWidget(m_toolBar);
+	vbox->addWidget(m_workspaceHost, 1);
+	setCentralWidget(main_widget);
+#else
 	auto w = new QWidget(main_widget);
 	auto hbox = new QHBoxLayout(w);
 	hbox->setSpacing( 0 );
@@ -105,7 +311,6 @@ MainWindow::MainWindow() :
 	auto splitter = new QSplitter(Qt::Horizontal, w);
 	splitter->setChildrenCollapsible( false );
 
-	ConfigManager* confMgr = ConfigManager::inst();
 	bool sideBarOnRight = confMgr->value("ui", "sidebaronright").toInt();
 
 	emit initProgress(tr("Preparing plugin browser"));
@@ -203,6 +408,7 @@ MainWindow::MainWindow() :
 	vbox->addWidget( m_toolBar );
 	vbox->addWidget( w );
 	setCentralWidget( main_widget );
+#endif
 
 	m_updateTimer.start( 1000 / 60, this );  // 60 fps
 
@@ -279,7 +485,10 @@ void MainWindow::finalize()
 
 	// project-popup-menu
 	auto project_menu = new QMenu(this);
+	project_menu->setTitle(tr("&File"));
+#if !(defined(__EMSCRIPTEN__) || defined(LMMS_TOUCH_UI))
 	menuBar()->addMenu( project_menu )->setText( tr( "&File" ) );
+#endif
 
 	addAction(project_menu, "project_new", tr("&New"),
 		QKeySequence::New, &MainWindow::createNewProject);
@@ -290,10 +499,20 @@ void MainWindow::finalize()
 	addAction(project_menu, "project_open", tr("&Open..."),
 		QKeySequence::Open, &MainWindow::openProject);
 
+#ifdef __EMSCRIPTEN__
+	project_menu->addAction(embed::getIconPixmap("project_open"), tr("Open from Google Drive..."),
+		this, []() { wasmBridgeTriggerDriveOpen(); });
+#endif
+
 	project_menu->addMenu(new RecentProjectsMenu(this));
 
 	addAction(project_menu, "project_save", tr("&Save"),
 		QKeySequence::Save, &MainWindow::saveProject);
+
+#ifdef __EMSCRIPTEN__
+	project_menu->addAction(embed::getIconPixmap("project_save"), tr("Save to Google Drive"),
+		this, []() { wasmBridgeTriggerDriveSave(); });
+#endif
 
 	addAction(project_menu, "project_save", tr("Save &As..."),
 		keySequence(Qt::CTRL, Qt::SHIFT, Qt::Key_S), &MainWindow::saveProjectAs);
@@ -324,7 +543,10 @@ void MainWindow::finalize()
 		qApp, SLOT(closeAllWindows()))->setShortcut(keySequence(Qt::CTRL, Qt::Key_Q));
 
 	auto edit_menu = new QMenu(this);
+	edit_menu->setTitle(tr("&Edit"));
+#if !(defined(__EMSCRIPTEN__) || defined(LMMS_TOUCH_UI))
 	menuBar()->addMenu( edit_menu )->setText( tr( "&Edit" ) );
+#endif
 
 	m_undoAction = addAction(edit_menu, "edit_undo", tr("Undo"),
 		QKeySequence::Undo, &MainWindow::undo);
@@ -344,7 +566,10 @@ void MainWindow::finalize()
 	connect(edit_menu, SIGNAL(aboutToShow()), this, SLOT(updateUndoRedoButtons()));
 
 	m_viewMenu = new QMenu( this );
+	m_viewMenu->setTitle(tr("&View"));
+#if !(defined(__EMSCRIPTEN__) || defined(LMMS_TOUCH_UI))
 	menuBar()->addMenu( m_viewMenu )->setText( tr( "&View" ) );
+#endif
 	connect( m_viewMenu, SIGNAL(aboutToShow()),
 		 this, SLOT(updateViewMenu()));
 	connect( m_viewMenu, SIGNAL(triggered(QAction*)), this,
@@ -353,6 +578,7 @@ void MainWindow::finalize()
 
 
 	m_toolsMenu = new QMenu( this );
+	m_toolsMenu->setTitle(tr("&Tools"));
 	for( const Plugin::Descriptor* desc : getPluginFactory()->descriptors(Plugin::Type::Tool) )
 	{
 		m_toolsMenu->addAction( desc->logo->pixmap(), desc->displayName );
@@ -361,7 +587,9 @@ void MainWindow::finalize()
 	}
 	if( !m_toolsMenu->isEmpty() )
 	{
+#if !(defined(__EMSCRIPTEN__) || defined(LMMS_TOUCH_UI))
 		menuBar()->addMenu( m_toolsMenu )->setText( tr( "&Tools" ) );
+#endif
 		connect( m_toolsMenu, SIGNAL(triggered(QAction*)),
 					this, SLOT(showTool(QAction*)));
 	}
@@ -369,7 +597,10 @@ void MainWindow::finalize()
 
 	// help-popup-menu
 	auto help_menu = new QMenu(this);
+	help_menu->setTitle(tr("&Help"));
+#if !(defined(__EMSCRIPTEN__) || defined(LMMS_TOUCH_UI))
 	menuBar()->addMenu( help_menu )->setText( tr( "&Help" ) );
+#endif
 	// May use offline help
 	if( true )
 	{
@@ -388,6 +619,210 @@ void MainWindow::finalize()
 	help_menu->addAction( embed::getIconPixmap( "icon_small" ), tr( "About" ),
 				  this, SLOT(aboutLMMS()));
 
+#if defined(__EMSCRIPTEN__) || defined(LMMS_TOUCH_UI)
+	// Hide native menu bar and mount sleek single-row compact top bar
+	menuBar()->hide();
+	menuBar()->setMaximumHeight(0);
+
+	auto topLayout = new QHBoxLayout(m_toolBar);
+	topLayout->setContentsMargins(8, 5, 8, 5);
+	topLayout->setSpacing(5);
+
+	auto menuBtn = new QToolButton(m_toolBar);
+	menuBtn->setText(QStringLiteral("\u2630"));
+	menuBtn->setToolTip(tr("Menu"));
+	menuBtn->setPopupMode(QToolButton::InstantPopup);
+	auto rootMenu = new QMenu(menuBtn);
+	rootMenu->addMenu(project_menu);
+	rootMenu->addMenu(edit_menu);
+	rootMenu->addMenu(m_viewMenu);
+	if (!m_toolsMenu->isEmpty()) { rootMenu->addMenu(m_toolsMenu); }
+	rootMenu->addMenu(help_menu);
+	menuBtn->setMenu(rootMenu);
+	menuBtn->setFixedSize(32, 30);
+
+	m_browserDrawerBtn = new QPushButton(tr("Browser"), m_toolBar);
+	m_browserDrawerBtn->setCheckable(true);
+	m_browserDrawerBtn->setToolTip(tr("Show/hide asset browser"));
+	connect(m_browserDrawerBtn, &QPushButton::clicked, this, [this]() {
+		toggleSlideOverDrawer(DrawerPage::Assets);
+	});
+
+	m_rackDrawerBtn = new QPushButton(tr("Rack"), m_toolBar);
+	m_rackDrawerBtn->setCheckable(true);
+	m_rackDrawerBtn->setToolTip(tr("Show/hide controller rack"));
+	connect(m_rackDrawerBtn, &QPushButton::clicked, this, [this]() {
+		toggleSlideOverDrawer(DrawerPage::ControllerRack);
+	});
+
+	auto makeTabBtn = [this](const QString& label, const QString& tip, WorkspaceTab tab) {
+		auto* btn = new QPushButton(label, m_toolBar);
+		btn->setCheckable(true);
+		btn->setToolTip(tip);
+		connect(btn, &QPushButton::clicked, this, [this, tab]() {
+			activateWorkspaceTab(tab);
+		});
+		return btn;
+	};
+	m_tabSongBtn = makeTabBtn(tr("Song"), tr("Song Editor"), WorkspaceTab::Song);
+	m_tabPatternBtn = makeTabBtn(tr("Pattern"), tr("Pattern Editor"), WorkspaceTab::Pattern);
+	m_tabPianoBtn = makeTabBtn(tr("Piano"), tr("Piano Roll"), WorkspaceTab::Piano);
+	m_tabMixerBtn = makeTabBtn(tr("Mixer"), tr("Mixer"), WorkspaceTab::Mixer);
+	m_tabAutoBtn = makeTabBtn(tr("Auto"), tr("Automation Editor"), WorkspaceTab::Automation);
+
+	m_compactPlayBtn = new QPushButton(QStringLiteral("\u25B6"), m_toolBar);
+	m_compactPlayBtn->setObjectName("playBtn");
+	m_compactPlayBtn->setFixedSize(34, 30);
+	m_compactPlayBtn->setToolTip(tr("Play / Pause"));
+	connect(m_compactPlayBtn, &QPushButton::clicked, this, &MainWindow::onCompactPlayClicked);
+
+	m_compactStopBtn = new QPushButton(QStringLiteral("\u25A0"), m_toolBar);
+	m_compactStopBtn->setFixedSize(30, 30);
+	m_compactStopBtn->setToolTip(tr("Stop"));
+	connect(m_compactStopBtn, &QPushButton::clicked, this, &MainWindow::onCompactStopClicked);
+
+	m_compactRecSnapBtn = new QPushButton(QStringLiteral("\u25CF Rec+Snap"), m_toolBar);
+	m_compactRecSnapBtn->setObjectName("recSnapBtn");
+	m_compactRecSnapBtn->setCheckable(true);
+	m_compactRecSnapBtn->setToolTip(tr("Live quantized overdub recording"));
+	connect(m_compactRecSnapBtn, &QPushButton::toggled, this, &MainWindow::onCompactRecSnapToggled);
+
+	m_compactSnapCombo = new QComboBox(m_toolBar);
+	m_compactSnapCombo->addItem("1/4", 4);
+	m_compactSnapCombo->addItem("1/8", 8);
+	m_compactSnapCombo->addItem("1/16", 16);
+	m_compactSnapCombo->addItem("1/32", 32);
+	m_compactSnapCombo->setCurrentIndex(2); // 1/16 default
+	m_compactSnapCombo->setFixedWidth(58);
+	m_compactSnapCombo->setToolTip(tr("Record auto-snap grid"));
+	connect(m_compactSnapCombo, qOverload<int>(&QComboBox::currentIndexChanged),
+		this, &MainWindow::onCompactSnapChanged);
+
+	m_metronomeToggle = new ToolButton(
+		embed::getIconPixmap("metronome"),
+		tr("Metronome"),
+		this, SLOT(onToggleMetronome()),
+		m_toolBar);
+	m_metronomeToggle->setCheckable(true);
+	m_metronomeToggle->setChecked(Engine::getSong()->metronome().active());
+	m_metronomeToggle->setFixedSize(30, 30);
+
+	m_compactCountInBtn = new QPushButton(tr("1-Bar"), m_toolBar);
+	m_compactCountInBtn->setCheckable(true);
+	m_compactCountInBtn->setToolTip(tr("Toggle 1-bar count-in before recording"));
+	connect(m_compactCountInBtn, &QPushButton::toggled, this, &MainWindow::onCompactCountInToggled);
+
+	m_compactTempoSpin = new QSpinBox(m_toolBar);
+	m_compactTempoSpin->setRange(10, 999);
+	m_compactTempoSpin->setValue(Engine::getSong()->getTempo());
+	m_compactTempoSpin->setSuffix(tr(" BPM"));
+	m_compactTempoSpin->setFixedHeight(30);
+	m_compactTempoSpin->setToolTip(tr("Tempo (BPM)"));
+	connect(m_compactTempoSpin, qOverload<int>(&QSpinBox::valueChanged), this, [](int bpm) {
+		Engine::getSong()->tempoModel().setValue(bpm);
+	});
+	connect(&Engine::getSong()->tempoModel(), &IntModel::dataChanged, this, [this]() {
+		if (m_compactTempoSpin)
+		{
+			const QSignalBlocker blocker(m_compactTempoSpin);
+			m_compactTempoSpin->setValue(Engine::getSong()->getTempo());
+		}
+	});
+
+	m_compactKeysBtn = new QPushButton(tr("Keys"), m_toolBar);
+	m_compactKeysBtn->setToolTip(tr("Toggle on-screen touch piano"));
+	connect(m_compactKeysBtn, &QPushButton::clicked, this, []() { wasmBridgeTogglePiano(); });
+
+	m_compactDriveSaveBtn = new QPushButton(tr("Drive \u2191"), m_toolBar);
+	m_compactDriveSaveBtn->setObjectName("driveSaveBtn");
+	m_compactDriveSaveBtn->setToolTip(tr("Save to Google Drive"));
+	connect(m_compactDriveSaveBtn, &QPushButton::clicked, this, []() { wasmBridgeTriggerDriveSave(); });
+
+	m_compactDriveOpenBtn = new QPushButton(tr("Drive \u2193"), m_toolBar);
+	m_compactDriveOpenBtn->setObjectName("driveOpenBtn");
+	m_compactDriveOpenBtn->setToolTip(tr("Open from Google Drive"));
+	connect(m_compactDriveOpenBtn, &QPushButton::clicked, this, []() { wasmBridgeTriggerDriveOpen(); });
+
+	topLayout->addWidget(menuBtn);
+	topLayout->addWidget(m_browserDrawerBtn);
+	topLayout->addWidget(m_rackDrawerBtn);
+	topLayout->addSpacing(4);
+	topLayout->addWidget(m_tabSongBtn);
+	topLayout->addWidget(m_tabPatternBtn);
+	topLayout->addWidget(m_tabPianoBtn);
+	topLayout->addWidget(m_tabMixerBtn);
+	topLayout->addWidget(m_tabAutoBtn);
+	topLayout->addStretch(1);
+	topLayout->addWidget(m_compactPlayBtn);
+	topLayout->addWidget(m_compactStopBtn);
+	topLayout->addWidget(m_compactRecSnapBtn);
+	topLayout->addWidget(m_compactSnapCombo);
+	topLayout->addWidget(m_metronomeToggle);
+	topLayout->addWidget(m_compactCountInBtn);
+	topLayout->addWidget(m_compactTempoSpin);
+	topLayout->addStretch(1);
+	topLayout->addWidget(m_compactKeysBtn);
+	topLayout->addWidget(m_compactDriveSaveBtn);
+	topLayout->addWidget(m_compactDriveOpenBtn);
+
+	ConfigManager::inst()->setValue("app", "configured", "1");
+
+	// Reparent Controller Rack into slide-over drawer page
+	if (auto* rack = getGUI()->getControllerRackView())
+	{
+		if (auto* oldSub = qobject_cast<SubWindow*>(rack->parentWidget()))
+		{
+			oldSub->setWidget(nullptr);
+			oldSub->hide();
+		}
+		rack->setParent(m_drawerRackPage);
+		rack->setMinimumWidth(0);
+		rack->setMaximumWidth(QWIDGETSIZE_MAX);
+		m_drawerRackPage->layout()->addWidget(rack);
+		rack->show();
+	}
+
+	// Add editor subwindows and relax layout constraints so maximized tabs fit any viewport
+	addWindowedWidget(getGUI()->automationEditor());
+	addWindowedWidget(getGUI()->patternEditor());
+	addWindowedWidget(getGUI()->pianoRoll());
+	addWindowedWidget(getGUI()->songEditor());
+
+	for (QWidget* primary : {
+		static_cast<QWidget*>(getGUI()->songEditor()),
+		static_cast<QWidget*>(getGUI()->patternEditor()),
+		static_cast<QWidget*>(getGUI()->pianoRoll()),
+		static_cast<QWidget*>(getGUI()->mixerView()),
+		static_cast<QWidget*>(getGUI()->automationEditor()) })
+	{
+		if (auto* subWin = qobject_cast<SubWindow*>(primary->parentWidget()))
+		{
+			if (subWin->layout())
+			{
+				subWin->layout()->setSizeConstraint(QLayout::SetNoConstraint);
+			}
+			subWin->setMinimumSize(0, 0);
+			subWin->hide();
+		}
+	}
+
+	for (const QMdiSubWindow* subWindow : workspace()->subWindowList())
+	{
+		connect(subWindow, SIGNAL(windowStateChanged(Qt::WindowStates,Qt::WindowStates)), this, SLOT(resetWindowTitle()));
+	}
+
+	connect(getGUI()->pianoRoll(), &PianoRollWindow::recordSnapStateChanged, this, &MainWindow::syncCompactToolbarState);
+	connect(getGUI()->pianoRoll(), &PianoRollWindow::currentMidiClipChanged, this, &MainWindow::syncCompactToolbarState);
+	connect(Engine::getSong(), &Song::playbackStateChanged, this, [this]() {
+		syncCompactToolbarState();
+		wasmBridgeNotifyState();
+	});
+
+	activateWorkspaceTab(WorkspaceTab::Song);
+	syncCompactToolbarState();
+	layoutSlideOverDrawer();
+	QTimer::singleShot(150, this, []() { wasmBridgeNotifyState(); });
+#else
 	// create tool-buttons
 	auto project_new = new ToolButton(
 		embed::getIconPixmap("project_new"), tr("Create new project"), this, SLOT(createNewProject()), m_toolBar);
@@ -513,11 +948,22 @@ void MainWindow::finalize()
 	{
 		connect( subWindow, SIGNAL(windowStateChanged(Qt::WindowStates,Qt::WindowStates)), this, SLOT(resetWindowTitle()));
 	}
+#endif
 }
 
 
 int MainWindow::addWidgetToToolBar( QWidget * _w, int _row, int _col )
 {
+#if defined(__EMSCRIPTEN__) || defined(LMMS_TOUCH_UI)
+	Q_UNUSED(_row);
+	Q_UNUSED(_col);
+	if (_w && m_hiddenToolbarContainer)
+	{
+		_w->setParent(m_hiddenToolbarContainer);
+		_w->hide();
+	}
+	return 0;
+#else
 	int col = ( _col == -1 ) ? m_toolBarLayout->columnCount() + 7 : _col;
 	if( _w->height() > 32 || _row == -1 )
 	{
@@ -528,6 +974,7 @@ int MainWindow::addWidgetToToolBar( QWidget * _w, int _row, int _col )
 		m_toolBarLayout->addWidget( _w, _row, col );
 	}
 	return( col );
+#endif
 }
 
 
@@ -535,8 +982,12 @@ int MainWindow::addWidgetToToolBar( QWidget * _w, int _row, int _col )
 
 void MainWindow::addSpacingToToolBar( int _size )
 {
+#if defined(__EMSCRIPTEN__) || defined(LMMS_TOUCH_UI)
+	Q_UNUSED(_size);
+#else
 	m_toolBarLayout->setColumnMinimumWidth( m_toolBarLayout->columnCount() +
 								7, _size );
+#endif
 }
 
 
@@ -607,6 +1058,10 @@ bool MainWindow::mayChangeProject(bool stopPlayback)
 	{
 		Engine::getSong()->stop();
 	}
+
+#ifdef __EMSCRIPTEN__
+	return true;
+#endif
 
 	if( !Engine::getSong()->isModified() && getSession() != SessionState::Recover )
 	{
@@ -696,6 +1151,12 @@ void MainWindow::saveWidgetState(QWidget* w, QDomElement& de)
 
 void MainWindow::restoreWidgetState(QWidget* w, const QDomElement& de)
 {
+#if defined(__EMSCRIPTEN__) || defined(LMMS_TOUCH_UI)
+	if (getGUI() && getGUI()->mainWindow() && getGUI()->mainWindow()->isPrimaryTabbedWindow(w))
+	{
+		return;
+	}
+#endif
 	// TODO: Only use one of these
 	auto win = qobject_cast<SubWindow*>(w);
 	if (!win)
@@ -1005,7 +1466,12 @@ void MainWindow::refocus()
 
 void MainWindow::togglePatternEditorWin( bool forceShow )
 {
+#if defined(__EMSCRIPTEN__) || defined(LMMS_TOUCH_UI)
+	Q_UNUSED(forceShow);
+	activateWorkspaceTab(WorkspaceTab::Pattern);
+#else
 	toggleWindow( getGUI()->patternEditor(), forceShow );
+#endif
 }
 
 
@@ -1013,7 +1479,11 @@ void MainWindow::togglePatternEditorWin( bool forceShow )
 
 void MainWindow::toggleSongEditorWin()
 {
+#if defined(__EMSCRIPTEN__) || defined(LMMS_TOUCH_UI)
+	activateWorkspaceTab(WorkspaceTab::Song);
+#else
 	toggleWindow( getGUI()->songEditor() );
+#endif
 }
 
 
@@ -1029,7 +1499,11 @@ void MainWindow::toggleProjectNotesWin()
 
 void MainWindow::togglePianoRollWin()
 {
+#if defined(__EMSCRIPTEN__) || defined(LMMS_TOUCH_UI)
+	activateWorkspaceTab(WorkspaceTab::Piano);
+#else
 	toggleWindow( getGUI()->pianoRoll() );
+#endif
 }
 
 
@@ -1037,7 +1511,11 @@ void MainWindow::togglePianoRollWin()
 
 void MainWindow::toggleAutomationEditorWin()
 {
+#if defined(__EMSCRIPTEN__) || defined(LMMS_TOUCH_UI)
+	activateWorkspaceTab(WorkspaceTab::Automation);
+#else
 	toggleWindow( getGUI()->automationEditor() );
+#endif
 }
 
 
@@ -1045,7 +1523,11 @@ void MainWindow::toggleAutomationEditorWin()
 
 void MainWindow::toggleMixerWin()
 {
+#if defined(__EMSCRIPTEN__) || defined(LMMS_TOUCH_UI)
+	activateWorkspaceTab(WorkspaceTab::Mixer);
+#else
 	toggleWindow( getGUI()->mixerView() );
+#endif
 }
 
 
@@ -1183,6 +1665,9 @@ void MainWindow::updateConfig( QAction * _who )
 void MainWindow::onToggleMetronome()
 {
 	Engine::getSong()->metronome().setActive(m_metronomeToggle->isChecked());
+#if defined(__EMSCRIPTEN__) || defined(LMMS_TOUCH_UI)
+	wasmBridgeNotifyState();
+#endif
 }
 
 
@@ -1190,7 +1675,11 @@ void MainWindow::onToggleMetronome()
 
 void MainWindow::toggleControllerRack()
 {
+#if defined(__EMSCRIPTEN__) || defined(LMMS_TOUCH_UI)
+	toggleSlideOverDrawer(DrawerPage::ControllerRack);
+#else
 	toggleWindow( getGUI()->getControllerRackView() );
+#endif
 }
 
 
@@ -1293,6 +1782,18 @@ void MainWindow::sessionCleanup()
 
 bool MainWindow::eventFilter(QObject* watched, QEvent* event)
 {
+#if defined(__EMSCRIPTEN__) || defined(LMMS_TOUCH_UI)
+	if (watched == m_drawerScrim && event->type() == QEvent::MouseButtonPress)
+	{
+		closeSlideOverDrawer();
+		return true;
+	}
+	if (watched == m_workspaceHost && event->type() == QEvent::Resize)
+	{
+		layoutSlideOverDrawer();
+	}
+#endif
+
 	const auto isWinDeactivate = [](QEvent* event) -> bool
 	{
 		if (event->type() == QEvent::WindowDeactivate) { return true; }
@@ -1326,6 +1827,297 @@ bool MainWindow::eventFilter(QObject* watched, QEvent* event)
 
 	return QObject::eventFilter(watched, event);
 }
+
+
+#if defined(__EMSCRIPTEN__) || defined(LMMS_TOUCH_UI)
+void MainWindow::resizeEvent(QResizeEvent* event)
+{
+	QMainWindow::resizeEvent(event);
+	layoutSlideOverDrawer();
+}
+
+void MainWindow::layoutSlideOverDrawer()
+{
+	if (!m_workspaceHost || !m_drawerScrim || !m_drawerPanel) { return; }
+	const QRect hostRect = m_workspaceHost->rect();
+	m_drawerScrim->setGeometry(hostRect);
+	const int drawerW = qBound(300, hostRect.width() * 34 / 100, 400);
+	m_drawerPanel->setGeometry(0, 0, drawerW, hostRect.height());
+	if (m_drawerPanel->isVisible())
+	{
+		m_drawerScrim->raise();
+		m_drawerPanel->raise();
+	}
+}
+
+void MainWindow::toggleSlideOverDrawer(DrawerPage page)
+{
+	if (!m_drawerPanel || !m_drawerScrim || !m_drawerStack) { return; }
+	if (m_drawerPanel->isVisible() && m_activeDrawerPage == page)
+	{
+		closeSlideOverDrawer();
+		return;
+	}
+	m_activeDrawerPage = page;
+	const bool isAssets = (page == DrawerPage::Assets);
+	m_drawerStack->setCurrentIndex(isAssets ? 0 : 1);
+	if (m_drawerTabAssetsBtn) { m_drawerTabAssetsBtn->setChecked(isAssets); }
+	if (m_drawerTabRackBtn) { m_drawerTabRackBtn->setChecked(!isAssets); }
+	if (m_browserDrawerBtn) { m_browserDrawerBtn->setChecked(isAssets); }
+	if (m_rackDrawerBtn) { m_rackDrawerBtn->setChecked(!isAssets); }
+	if (isAssets && m_sideBar) { m_sideBar->ensureActiveTab(); }
+	layoutSlideOverDrawer();
+	m_drawerScrim->show();
+	m_drawerPanel->show();
+	m_drawerScrim->raise();
+	m_drawerPanel->raise();
+}
+
+void MainWindow::closeSlideOverDrawer()
+{
+	if (m_drawerPanel) { m_drawerPanel->hide(); }
+	if (m_drawerScrim) { m_drawerScrim->hide(); }
+	if (m_browserDrawerBtn) { m_browserDrawerBtn->setChecked(false); }
+	if (m_rackDrawerBtn) { m_rackDrawerBtn->setChecked(false); }
+}
+
+bool MainWindow::isPrimaryTabbedWindow(const QWidget* w) const
+{
+	if (!w || !getGUI()) { return false; }
+	const QWidget* inner = w;
+	if (const auto* sw = qobject_cast<const SubWindow*>(w))
+	{
+		inner = sw->widget();
+	}
+	return inner == getGUI()->songEditor()
+		|| inner == getGUI()->patternEditor()
+		|| inner == getGUI()->pianoRoll()
+		|| inner == getGUI()->mixerView()
+		|| inner == getGUI()->automationEditor();
+}
+
+void MainWindow::activateWorkspaceTab(WorkspaceTab tab)
+{
+	auto* gui = getGUI();
+	if (!gui || !m_workspace) { return; }
+
+	QWidget* targetWidget = nullptr;
+	switch (tab)
+	{
+		case WorkspaceTab::Song: targetWidget = gui->songEditor(); break;
+		case WorkspaceTab::Pattern: targetWidget = gui->patternEditor(); break;
+		case WorkspaceTab::Piano: targetWidget = gui->pianoRoll(); break;
+		case WorkspaceTab::Mixer: targetWidget = gui->mixerView(); break;
+		case WorkspaceTab::Automation: targetWidget = gui->automationEditor(); break;
+	}
+	if (!targetWidget) { return; }
+
+	QWidget* const primaryWidgets[] = {
+		gui->songEditor(),
+		gui->patternEditor(),
+		gui->pianoRoll(),
+		gui->mixerView(),
+		gui->automationEditor()
+	};
+
+	SubWindow* targetSub = qobject_cast<SubWindow*>(targetWidget->parentWidget());
+	for (QWidget* pw : primaryWidgets)
+	{
+		if (!pw || pw == targetWidget) { continue; }
+		if (auto* sub = qobject_cast<SubWindow*>(pw->parentWidget()))
+		{
+			sub->hide();
+		}
+	}
+
+	if (targetSub)
+	{
+		targetSub->show();
+		targetSub->showMaximized();
+		m_workspace->setActiveSubWindow(targetSub);
+	}
+	targetWidget->show();
+
+	closeSlideOverDrawer();
+	m_activeTab = tab;
+
+	const struct { QPushButton* btn; WorkspaceTab tab; } tabButtons[] = {
+		{ m_tabSongBtn, WorkspaceTab::Song },
+		{ m_tabPatternBtn, WorkspaceTab::Pattern },
+		{ m_tabPianoBtn, WorkspaceTab::Piano },
+		{ m_tabMixerBtn, WorkspaceTab::Mixer },
+		{ m_tabAutoBtn, WorkspaceTab::Automation }
+	};
+	for (const auto& entry : tabButtons)
+	{
+		if (entry.btn)
+		{
+			const QSignalBlocker blocker(entry.btn);
+			entry.btn->setChecked(entry.tab == tab);
+		}
+	}
+}
+
+void MainWindow::syncCompactToolbarState()
+{
+	auto* song = Engine::getSong();
+	auto* gui = getGUI();
+	if (!song || !gui) { return; }
+	auto* prw = gui->pianoRoll();
+
+	if (m_compactPlayBtn)
+	{
+		const bool playing = song->isPlaying();
+		m_compactPlayBtn->setText(playing ? QStringLiteral("\u23F8") : QStringLiteral("\u25B6"));
+		if (m_compactPlayBtn->property("playing").toBool() != playing)
+		{
+			m_compactPlayBtn->setProperty("playing", playing);
+			m_compactPlayBtn->style()->unpolish(m_compactPlayBtn);
+			m_compactPlayBtn->style()->polish(m_compactPlayBtn);
+		}
+	}
+
+	if (m_compactRecSnapBtn && prw)
+	{
+		const QSignalBlocker blocker(m_compactRecSnapBtn);
+		const bool armed = prw->isRecordSnapEnabled();
+		m_compactRecSnapBtn->setChecked(armed || prw->isCountingIn() || prw->isRecording());
+		if (prw->isCountingIn())
+		{
+			m_compactRecSnapBtn->setText(tr("\u25CF Count: %1").arg(prw->countInRemainingBeats()));
+		}
+		else if (prw->isRecording())
+		{
+			m_compactRecSnapBtn->setText(tr("\u25CF REC"));
+		}
+		else
+		{
+			m_compactRecSnapBtn->setText(tr("\u25CF Rec+Snap"));
+		}
+	}
+
+	if (m_compactSnapCombo && prw)
+	{
+		const QSignalBlocker blocker(m_compactSnapCombo);
+		const int idx = m_compactSnapCombo->findData(prw->recordSnapDiv());
+		if (idx >= 0) { m_compactSnapCombo->setCurrentIndex(idx); }
+	}
+
+	if (m_metronomeToggle)
+	{
+		const QSignalBlocker blocker(m_metronomeToggle);
+		m_metronomeToggle->setChecked(song->metronome().active());
+	}
+
+	if (m_compactCountInBtn && prw)
+	{
+		const QSignalBlocker blocker(m_compactCountInBtn);
+		m_compactCountInBtn->setChecked(prw->isCountInEnabled());
+	}
+
+	if (m_compactTempoSpin)
+	{
+		const QSignalBlocker blocker(m_compactTempoSpin);
+		m_compactTempoSpin->setValue(song->getTempo());
+	}
+}
+
+void MainWindow::onCompactPlayClicked()
+{
+	auto* song = Engine::getSong();
+	auto* gui = getGUI();
+	if (!song || !gui) { return; }
+	auto* prw = gui->pianoRoll();
+
+	if (prw && prw->isCountingIn())
+	{
+		onCompactStopClicked();
+		return;
+	}
+
+	if (song->isPlaying())
+	{
+		if (prw && prw->isRecording())
+		{
+			onCompactStopClicked();
+			return;
+		}
+		song->togglePause();
+	}
+	else if (prw && prw->isRecordSnapEnabled())
+	{
+		prw->startRecordSnapPlayback();
+	}
+	else
+	{
+		song->playSong();
+	}
+
+	syncCompactToolbarState();
+	wasmBridgeNotifyState();
+}
+
+void MainWindow::onCompactStopClicked()
+{
+	if (auto* gui = getGUI())
+	{
+		if (auto* prw = gui->pianoRoll())
+		{
+			prw->stop();
+		}
+		else if (auto* song = Engine::getSong())
+		{
+			song->stop();
+		}
+	}
+	else if (auto* song = Engine::getSong())
+	{
+		song->stop();
+	}
+	syncCompactToolbarState();
+	wasmBridgeNotifyState();
+}
+
+void MainWindow::onCompactRecSnapToggled(bool checked)
+{
+	if (auto* gui = getGUI())
+	{
+		if (auto* prw = gui->pianoRoll())
+		{
+			prw->setRecordSnapEnabled(checked);
+		}
+	}
+	syncCompactToolbarState();
+	wasmBridgeNotifyState();
+}
+
+void MainWindow::onCompactSnapChanged(int index)
+{
+	if (!m_compactSnapCombo) { return; }
+	const int denom = m_compactSnapCombo->itemData(index).toInt();
+	if (auto* gui = getGUI())
+	{
+		if (auto* prw = gui->pianoRoll())
+		{
+			prw->setRecordSnapDiv(denom);
+		}
+	}
+	wasmBridgeNotifyState();
+}
+
+void MainWindow::onCompactCountInToggled(bool checked)
+{
+	if (auto* gui = getGUI())
+	{
+		if (auto* prw = gui->pianoRoll())
+		{
+			prw->setCountInEnabled(checked);
+		}
+	}
+	syncCompactToolbarState();
+	wasmBridgeNotifyState();
+}
+#endif
 
 
 

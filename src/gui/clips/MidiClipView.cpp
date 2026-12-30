@@ -93,9 +93,14 @@ void MidiClipView::openInPianoRoll()
 {
 	auto pRoll = getGUI()->pianoRoll();
 	pRoll->setCurrentMidiClip(m_clip);
+#if defined(__EMSCRIPTEN__) || defined(LMMS_TOUCH_UI)
+	getGUI()->mainWindow()->activateWorkspaceTab(MainWindow::WorkspaceTab::Piano);
+	pRoll->setFocus();
+#else
 	pRoll->parentWidget()->show();
 	pRoll->show();
 	pRoll->setFocus();
+#endif
 }
 
 
@@ -106,9 +111,14 @@ void MidiClipView::setGhostInPianoRoll()
 {
 	auto pRoll = getGUI()->pianoRoll();
 	pRoll->setGhostMidiClip(m_clip);
+#if defined(__EMSCRIPTEN__) || defined(LMMS_TOUCH_UI)
+	getGUI()->mainWindow()->activateWorkspaceTab(MainWindow::WorkspaceTab::Piano);
+	pRoll->setFocus();
+#else
 	pRoll->parentWidget()->show();
 	pRoll->show();
 	pRoll->setFocus();
+#endif
 }
 
 void MidiClipView::setGhostInAutomationEditor()

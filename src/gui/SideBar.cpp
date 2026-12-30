@@ -159,5 +159,23 @@ void SideBar::toggleButton( QAbstractButton * button )
 	}
 }
 
+#if defined(__EMSCRIPTEN__) || defined(LMMS_TOUCH_UI)
+void SideBar::ensureActiveTab()
+{
+	if (m_widgets.isEmpty()) { return; }
+	for (auto it = m_widgets.constBegin(); it != m_widgets.constEnd(); ++it)
+	{
+		if (it.key() && it.key()->isChecked())
+		{
+			return;
+		}
+	}
+	if (auto* firstBtn = m_widgets.constBegin().key())
+	{
+		firstBtn->click();
+	}
+}
+#endif
+
 
 } // namespace lmms::gui

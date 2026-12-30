@@ -1249,8 +1249,12 @@ void SongEditorWindow::adjustUiAfterProjectLoad()
 	// make sure to bring us to front as the song editor is the central
 	// widget in a song and when just opening a song in order to listen to
 	// it, it's very annoying to manually bring up the song editor each time
+#if defined(__EMSCRIPTEN__) || defined(LMMS_TOUCH_UI)
+	getGUI()->mainWindow()->activateWorkspaceTab(MainWindow::WorkspaceTab::Song);
+#else
 	getGUI()->mainWindow()->workspace()->setActiveSubWindow(
 			qobject_cast<QMdiSubWindow *>( parentWidget() ) );
+#endif
 	connect( qobject_cast<SubWindow *>( parentWidget() ), SIGNAL(focusLost()), this, SLOT(lostFocus()));
 	m_editor->scrolled(0);
 }

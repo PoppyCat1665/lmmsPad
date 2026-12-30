@@ -121,6 +121,7 @@ void ControllerRackView::deleteController( ControllerView * _view )
 
 	if( c->connectionCount() > 0 )
 	{
+#ifndef __EMSCRIPTEN__
 		QMessageBox msgBox;
 		msgBox.setIcon( QMessageBox::Question );
 		msgBox.setWindowTitle( tr("Confirm Delete") );
@@ -131,6 +132,7 @@ void ControllerRackView::deleteController( ControllerView * _view )
 		{
 			return;
 		}
+#endif
 	}
 
 	Song * song = Engine::getSong();

@@ -43,6 +43,7 @@ SET(LMMS_SRCS
 	gui/StringPairDrag.cpp
 	gui/SubWindow.cpp
 	gui/ToolPluginView.cpp
+	$<$<BOOL:${LMMS_BUILD_EMSCRIPTEN}>:gui/WasmBridge.cpp>
 
 	gui/clips/AutomationClipView.cpp
 	gui/clips/ClipView.cpp

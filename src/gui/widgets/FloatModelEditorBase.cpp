@@ -210,6 +210,10 @@ void FloatModelEditorBase::mousePressEvent(QMouseEvent * me)
 
 		m_lastMousePos = position(me);
 		m_leftOver = 0.0f;
+#if defined(__EMSCRIPTEN__) || defined(LMMS_TOUCH_UI)
+		m_dragOriginPos = m_lastMousePos;
+		m_fineTuneActive = false;
+#endif
 
 		emit sliderPressed();
 
@@ -259,6 +263,10 @@ void FloatModelEditorBase::mouseReleaseEvent(QMouseEvent* event)
 		}
 	}
 
+#if defined(__EMSCRIPTEN__) || defined(LMMS_TOUCH_UI)
+	m_fineTuneActive = false;
+#endif
+
 	emit sliderReleased();
 
 	QApplication::restoreOverrideCursor();
@@ -294,6 +302,17 @@ void FloatModelEditorBase::focusOutEvent(QFocusEvent * fe)
 
 void FloatModelEditorBase::mouseDoubleClickEvent(QMouseEvent *)
 {
+#if defined(__EMSCRIPTEN__) || defined(LMMS_TOUCH_UI)
+	if (auto* m = model())
+	{
+		m->addJournalCheckPoint();
+		m->reset();
+		m_interaction = InteractionType::MouseDrag;
+		showTextFloat(0, 900, true);
+		m_interaction = InteractionType::None;
+	}
+	return;
+#endif
 	enterValue();
 }
 
@@ -393,7 +412,35 @@ void FloatModelEditorBase::wheelEvent(QWheelEvent * we)
 void FloatModelEditorBase::setPosition(const QPoint & p)
 {
 	// knob position is changed depending on last mouse position
+#if defined(__EMSCRIPTEN__) || defined(LMMS_TOUCH_UI)
+	float fineScale = 1.0f;
+	const bool wasFine = m_fineTuneActive;
+	if (m_directionOfManipulation == DirectionOfManipulation::Vertical)
+	{
+		const int horizDist = std::abs(p.x() - m_dragOriginPos.x());
+		if (horizDist > 36)
+		{
+			const float t = std::min(1.0f, static_cast<float>(horizDist - 36) / 144.0f);
+			fineScale = 1.0f - 0.85f * t;
+			m_fineTuneActive = true;
+		}
+		else
+		{
+			m_fineTuneActive = false;
+		}
+	}
+	else
+	{
+		m_fineTuneActive = false;
+	}
+	if (m_fineTuneActive != wasFine && s_textFloat->source() == this)
+	{
+		s_textFloat->setText(getDynamicFloatingText(currentValueToText()));
+	}
+	const float valueOffset = getValue(p - m_lastMousePos) * fineScale + m_leftOver;
+#else
 	const float valueOffset = getValue(p - m_lastMousePos) + m_leftOver;
+#endif
 	const float currentValue = model()->value();
 	const float scaledValueOffset = currentValue - model()->scaledValue(model()->inverseScaledValue(currentValue) - valueOffset);
 	const auto step = model()->step<float>();
@@ -556,6 +603,12 @@ QString FloatModelEditorBase::currentValueToText()
 
 QString FloatModelEditorBase::getDynamicFloatingText(const QString& currentValue) const
 {
+#if defined(__EMSCRIPTEN__) || defined(LMMS_TOUCH_UI)
+	if (m_fineTuneActive && m_interaction == InteractionType::MouseDrag)
+	{
+		return m_description + ' ' + currentValue + m_unit + QStringLiteral(" (Fine)");
+	}
+#endif
 	return m_description + ' ' + currentValue + m_unit;
 }
 

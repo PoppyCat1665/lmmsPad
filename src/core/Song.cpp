@@ -1040,6 +1040,7 @@ void Song::loadProject( const QString & fileName )
 		{
 			cantLoadProject = true;
 
+#ifndef __EMSCRIPTEN__
 			if (getGUI() != nullptr)
 			{
 				QMessageBox::critical(nullptr, tr("Aborting project load"),
@@ -1047,6 +1048,7 @@ void Song::loadProject( const QString & fileName )
 						"run malicious code."));
 			}
 			else
+#endif
 			{
 				QTextStream(stderr) << tr("Can't load project: "
 					"Project file contains local paths to plugins.")
@@ -1197,12 +1199,14 @@ void Song::loadProject( const QString & fileName )
 
 	if ( hasErrors())
 	{
+#ifndef __EMSCRIPTEN__
 		if ( getGUI() != nullptr )
 		{
 			QMessageBox::warning( nullptr, tr("LMMS Error report"), errorSummary(),
 							QMessageBox::Ok );
 		}
 		else
+#endif
 		{
 			QTextStream(stderr) << Engine::getSong()->errorSummary() << Qt::endl;
 		}

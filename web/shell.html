@@ -10,6 +10,15 @@
   <title>LMMS — WebAssembly Studio</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%2314171a'/%3E%3Cpath d='M16 44V20h8v17h12v7H16zm24-24h8v24h-8V20z' fill='%2334d399'/%3E%3C/svg%3E" />
   <style>
+    :root {
+      --piano-height: 0px;
+      --safe-bottom: env(safe-area-inset-bottom, 0px);
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
     html, body {
       margin: 0;
       padding: 0;
@@ -29,22 +38,20 @@
 
     #qtcontainer {
       position: fixed;
-      inset: 0;
-      width: 100%;
-      height: 100%;
+      top: 0;
+      left: 0;
+      right: 0;
+      bottom: var(--piano-height, 0px);
       overflow: hidden;
       touch-action: none;
       overscroll-behavior: none;
       -webkit-user-select: none;
       user-select: none;
       -webkit-touch-callout: none;
+      transition: bottom 0.18s ease;
     }
 
     #qtcontainer canvas {
-      position: fixed;
-      inset: 0;
-      width: 100%;
-      height: 100%;
       display: block;
       outline: none;
       border: 0;
@@ -58,7 +65,7 @@
     #loading-overlay {
       position: fixed;
       inset: 0;
-      z-index: 100;
+      z-index: 200;
       display: flex;
       flex-direction: column;
       align-items: center;
@@ -108,17 +115,17 @@
 
     #audio-banner {
       position: fixed;
-      top: max(12px, env(safe-area-inset-top));
+      top: max(52px, calc(env(safe-area-inset-top) + 46px));
       left: 50%;
       transform: translateX(-50%);
-      z-index: 50;
-      background: rgba(16, 185, 129, 0.92);
+      z-index: 120;
+      background: rgba(16, 185, 129, 0.94);
       color: #09130f;
       font-weight: 600;
-      font-size: 0.9rem;
-      padding: 8px 18px;
+      font-size: 0.88rem;
+      padding: 7px 16px;
       border-radius: 999px;
-      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.4);
       cursor: pointer;
       display: none;
       touch-action: manipulation;
@@ -126,6 +133,499 @@
 
     #audio-banner.visible {
       display: block;
+    }
+
+    /* Collapsed Touch Piano pill */
+    #piano-collapsed-pill {
+      position: fixed;
+      bottom: max(6px, var(--safe-bottom));
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 65;
+      background: rgba(17, 22, 29, 0.92);
+      border: 1px solid #2c3746;
+      color: #d6e0ea;
+      font-size: 12px;
+      font-weight: 600;
+      padding: 5px 16px;
+      border-radius: 999px;
+      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+      cursor: pointer;
+      touch-action: manipulation;
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+    }
+
+    #piano-collapsed-pill:active {
+      background: #1f2833;
+    }
+
+    #piano-collapsed-pill.hidden {
+      display: none;
+    }
+
+    /* Collapsible Bottom On-Screen Touch Piano Dock */
+    #touch-piano-dock {
+      position: fixed;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      height: calc(222px + var(--safe-bottom));
+      padding-bottom: var(--safe-bottom);
+      z-index: 70;
+      display: flex;
+      flex-direction: column;
+      background: #10141a;
+      border-top: 1px solid #283342;
+      box-shadow: 0 -10px 28px rgba(0, 0, 0, 0.55);
+      transform: translateY(105%);
+      transition: transform 0.18s ease;
+      touch-action: none;
+      -webkit-user-select: none;
+      user-select: none;
+      -webkit-touch-callout: none;
+    }
+
+    #touch-piano-dock.open {
+      transform: translateY(0);
+    }
+
+    .tp-header {
+      height: 38px;
+      min-height: 38px;
+      padding: 0 8px;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      background: #141a22;
+      border-bottom: 1px solid #242e3c;
+      overflow-x: auto;
+      scrollbar-width: none;
+      touch-action: pan-x;
+    }
+
+    .tp-header::-webkit-scrollbar {
+      display: none;
+    }
+
+    .tp-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 3px 9px;
+      border-radius: 6px;
+      background: #1b2430;
+      border: 1px solid #2a3545;
+      color: #6ee7b7;
+      font-size: 11px;
+      font-weight: 700;
+      white-space: nowrap;
+      max-width: 150px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .tp-group {
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+      flex-shrink: 0;
+    }
+
+    .tp-spacer {
+      flex: 1 1 auto;
+      min-width: 6px;
+    }
+
+    .tp-btn,
+    .tp-select {
+      height: 26px;
+      padding: 0 8px;
+      border-radius: 6px;
+      background: #1b222c;
+      border: 1px solid #2c3746;
+      color: #dbe4ee;
+      font-size: 11px;
+      font-weight: 600;
+      font-family: inherit;
+      cursor: pointer;
+      white-space: nowrap;
+      touch-action: manipulation;
+      outline: none;
+    }
+
+    .tp-btn:active {
+      background: #283342;
+    }
+
+    .tp-btn.active {
+      background: #10b981;
+      border-color: #34d399;
+      color: #06150f;
+    }
+
+    .tp-btn.rec-armed {
+      background: #dc2626;
+      border-color: #f87171;
+      color: #fff5f5;
+    }
+
+    .tp-btn.rec-live {
+      background: #ef4444;
+      border-color: #fca5a5;
+      color: #ffffff;
+      box-shadow: 0 0 10px rgba(239, 68, 68, 0.55);
+    }
+
+    .tp-octave-label {
+      font-size: 11px;
+      font-weight: 700;
+      color: #9fb0c3;
+      min-width: 46px;
+      text-align: center;
+    }
+
+    #tp-countin-badge {
+      display: none;
+      align-items: center;
+      justify-content: center;
+      min-width: 24px;
+      height: 24px;
+      padding: 0 6px;
+      border-radius: 999px;
+      background: #f59e0b;
+      color: #140f02;
+      font-size: 12px;
+      font-weight: 800;
+    }
+
+    #tp-countin-badge.visible {
+      display: inline-flex;
+    }
+
+    /* Multi-touch keyboard surface */
+    #piano-keys {
+      position: relative;
+      flex: 1 1 auto;
+      width: 100%;
+      overflow: hidden;
+      background: #0d1116;
+      touch-action: none;
+      -webkit-user-select: none;
+      user-select: none;
+      -webkit-touch-callout: none;
+    }
+
+    .piano-white-row {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      gap: 2px;
+      padding: 2px 3px 3px 3px;
+    }
+
+    .piano-key {
+      position: relative;
+      touch-action: none;
+      -webkit-user-select: none;
+      user-select: none;
+      overflow: hidden;
+      display: flex;
+      align-items: flex-end;
+      justify-content: center;
+      padding-bottom: 8px;
+      font-size: 11px;
+      font-weight: 700;
+      pointer-events: none;
+    }
+
+    .piano-key.white {
+      flex: 1 1 0;
+      height: 100%;
+      border-radius: 0 0 6px 6px;
+      background: linear-gradient(180deg, #dde4ec 0%, #f5f8fc 82%, #ced7e2 100%);
+      color: #465466;
+      border: 1px solid #8a97a8;
+    }
+
+    .piano-key.white.in-scale {
+      background: linear-gradient(180deg, #d7f5e8 0%, #effcf6 78%, #b9e7d4 100%);
+      border-color: #34d399;
+      color: #0b5d42;
+    }
+
+    .piano-key.white.out-of-scale {
+      background: linear-gradient(180deg, #5d6673 0%, #707987 82%, #525a66 100%);
+      border-color: #3c434f;
+      color: #2f3640;
+      opacity: 0.62;
+    }
+
+    .piano-key.black {
+      position: absolute;
+      top: 2px;
+      height: 60%;
+      z-index: 3;
+      border-radius: 0 0 5px 5px;
+      background: linear-gradient(180deg, #1b222b 0%, #0d1117 75%, #232c38 100%);
+      border: 1px solid #05070a;
+      color: #8b9bb0;
+      padding-bottom: 5px;
+      font-size: 10px;
+      box-shadow: 0 4px 10px rgba(0, 0, 0, 0.55);
+    }
+
+    .piano-key.black.in-scale {
+      background: linear-gradient(180deg, #104938 0%, #08291f 75%, #16604a 100%);
+      border-color: #34d399;
+      color: #a7f3d0;
+    }
+
+    .piano-key.black.out-of-scale {
+      opacity: 0.42;
+    }
+
+    .piano-key .vel-fill {
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      height: 0%;
+      background: rgba(16, 185, 129, 0.55);
+      pointer-events: none;
+    }
+
+    .piano-key.pressed .vel-fill {
+      height: var(--vel-pct, 75%);
+    }
+
+    .piano-key.white.pressed {
+      background: linear-gradient(180deg, #b6f0d8 0%, #7ee3ba 100%);
+      border-color: #10b981;
+      color: #052e20;
+    }
+
+    .piano-key.black.pressed {
+      background: linear-gradient(180deg, #10b981 0%, #047857 100%);
+      border-color: #6ee7b7;
+      color: #ecfdf5;
+    }
+
+    .piano-key .key-label {
+      position: relative;
+      z-index: 2;
+    }
+
+    /* Non-blocking Toast Notification */
+    #studio-toast {
+      position: fixed;
+      top: max(54px, calc(env(safe-area-inset-top) + 48px));
+      right: 14px;
+      z-index: 180;
+      padding: 9px 14px;
+      border-radius: 8px;
+      background: rgba(17, 24, 33, 0.96);
+      border: 1px solid #2e3b4c;
+      border-left: 4px solid #34d399;
+      color: #e6edf3;
+      font-size: 13px;
+      font-weight: 600;
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.5);
+      opacity: 0;
+      transform: translateY(-8px);
+      pointer-events: none;
+      transition: opacity 0.2s ease, transform 0.2s ease;
+      max-width: min(360px, 88vw);
+    }
+
+    #studio-toast.visible {
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    #studio-toast.error {
+      border-left-color: #f87171;
+    }
+
+    #studio-toast.info {
+      border-left-color: #60a5fa;
+    }
+
+    /* Google Drive Modal */
+    #gdrive-modal {
+      position: fixed;
+      inset: 0;
+      z-index: 190;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      background: rgba(6, 9, 13, 0.72);
+      backdrop-filter: blur(6px);
+      -webkit-backdrop-filter: blur(6px);
+      padding: 16px;
+      touch-action: auto;
+    }
+
+    #gdrive-modal.open {
+      display: flex;
+    }
+
+    .gd-card {
+      width: min(480px, 94vw);
+      max-height: 82vh;
+      display: flex;
+      flex-direction: column;
+      background: #141921;
+      border: 1px solid #2b3747;
+      border-radius: 12px;
+      box-shadow: 0 18px 48px rgba(0, 0, 0, 0.65);
+      overflow: hidden;
+      color: #e6edf3;
+      touch-action: auto;
+      -webkit-user-select: text;
+      user-select: text;
+    }
+
+    .gd-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 12px 16px;
+      background: #10141b;
+      border-bottom: 1px solid #242f3e;
+    }
+
+    .gd-title {
+      font-size: 15px;
+      font-weight: 700;
+      color: #f0f6fc;
+    }
+
+    .gd-body {
+      padding: 14px 16px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .gd-note {
+      font-size: 12px;
+      color: #9fb0c3;
+      line-height: 1.45;
+    }
+
+    .gd-origin {
+      padding: 7px 10px;
+      background: #0d1117;
+      border: 1px solid #26303d;
+      border-radius: 6px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 12px;
+      color: #6ee7b7;
+      word-break: break-all;
+    }
+
+    .gd-input {
+      width: 100%;
+      height: 36px;
+      padding: 0 10px;
+      border-radius: 7px;
+      border: 1px solid #303d4e;
+      background: #0d1117;
+      color: #f0f6fc;
+      font-size: 13px;
+      outline: none;
+    }
+
+    .gd-input:focus {
+      border-color: #34d399;
+    }
+
+    .gd-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .gd-btn {
+      height: 34px;
+      padding: 0 13px;
+      border-radius: 7px;
+      border: 1px solid #2f3b4c;
+      background: #1d2530;
+      color: #e6edf3;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .gd-btn.primary {
+      background: #10b981;
+      border-color: #34d399;
+      color: #06150f;
+    }
+
+    .gd-btn.ghost {
+      background: transparent;
+      border-color: transparent;
+      color: #9fb0c3;
+    }
+
+    .gd-file-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      max-height: 300px;
+      overflow-y: auto;
+    }
+
+    .gd-file-item {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      padding: 9px 12px;
+      border-radius: 8px;
+      background: #1b222c;
+      border: 1px solid #2a3646;
+      cursor: pointer;
+      text-align: left;
+      color: #e6edf3;
+    }
+
+    .gd-file-item:hover {
+      border-color: #34d399;
+      background: #202a36;
+    }
+
+    .gd-file-name {
+      font-size: 13px;
+      font-weight: 600;
+    }
+
+    .gd-file-meta {
+      font-size: 11px;
+      color: #8b9bb0;
+    }
+
+    .gd-footer {
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 8px;
+      padding: 10px 16px;
+      background: #10141b;
+      border-top: 1px solid #242f3e;
+    }
+
+    .gd-view {
+      display: none;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .gd-view.active {
+      display: flex;
     }
   </style>
 </head>
@@ -142,7 +642,110 @@
 
   <div id="qtcontainer" oncontextmenu="event.preventDefault()"></div>
 
+  <button id="piano-collapsed-pill" type="button">▲ Keys</button>
+
+  <section id="touch-piano-dock" aria-label="Touch Piano Dock" oncontextmenu="event.preventDefault()">
+    <div class="tp-header">
+      <span id="tp-instrument-name" class="tp-pill">TripleOscillator</span>
+
+      <div class="tp-group">
+        <button id="tp-oct-down" class="tp-btn" type="button" title="Octave down">Oct −</button>
+        <span id="tp-octave-label" class="tp-octave-label">C3–C5</span>
+        <button id="tp-oct-up" class="tp-btn" type="button" title="Octave up">Oct +</button>
+      </div>
+
+      <div class="tp-group">
+        <select id="tp-scale-select" class="tp-select" aria-label="Scale lock">
+          <option value="off">Scale: Off</option>
+          <option value="c_major">C Major</option>
+          <option value="a_minor">A Minor</option>
+          <option value="c_pent">C Pentatonic</option>
+          <option value="a_minor_pent">A Minor Pent</option>
+          <option value="d_dorian">D Dorian</option>
+          <option value="f_major">F Major</option>
+          <option value="g_major">G Major</option>
+          <option value="g_minor">G Minor</option>
+          <option value="e_minor">E Minor</option>
+          <option value="a_blues">A Blues</option>
+        </select>
+        <button id="tp-scale-mode" class="tp-btn" type="button" title="Toggle highlight vs filter keys">Highlight</button>
+      </div>
+
+      <div class="tp-spacer"></div>
+
+      <div class="tp-group">
+        <button id="tp-recsnap-btn" class="tp-btn" type="button" title="Record + Auto-Snap">● Rec+Snap</button>
+        <select id="tp-snap-select" class="tp-select" aria-label="Snap grid">
+          <option value="4">1/4</option>
+          <option value="8">1/8</option>
+          <option value="16" selected>1/16</option>
+          <option value="32">1/32</option>
+        </select>
+        <button id="tp-metro-btn" class="tp-btn" type="button" title="Metronome">♩ Metro</button>
+        <button id="tp-countin-btn" class="tp-btn" type="button" title="1-bar count-in">1-Bar</button>
+        <span id="tp-countin-badge" aria-live="polite">4</span>
+      </div>
+
+      <button id="tp-collapse-btn" class="tp-btn" type="button" title="Hide touch piano">▼</button>
+    </div>
+
+    <div id="piano-keys" role="application" aria-label="On-screen multi-touch piano"></div>
+  </section>
+
+  <div id="studio-toast" role="status" aria-live="polite"></div>
+
+  <div id="gdrive-modal" role="dialog" aria-modal="true" aria-labelledby="gd-modal-title">
+    <div class="gd-card">
+      <div class="gd-header">
+        <span id="gd-modal-title" class="gd-title">Google Drive</span>
+        <button id="gd-close-btn" class="gd-btn ghost" type="button" aria-label="Close">✕</button>
+      </div>
+      <div class="gd-body">
+        <!-- View 1: OAuth Client ID Setup -->
+        <div id="gd-view-config" class="gd-view">
+          <div class="gd-note">
+            Enter a Google OAuth 2.0 Web Client ID (scope <code>drive.file</code>) to save and open <code>.mmpz</code> / <code>.mmp</code> projects directly from your Google Drive. Add this Authorized JavaScript Origin in Google Cloud Console:
+          </div>
+          <div id="gd-origin-display" class="gd-origin"></div>
+          <input id="gd-client-id-input" class="gd-input" type="text" placeholder="1234567890-abcdef.apps.googleusercontent.com" autocomplete="off" spellcheck="false" />
+          <div class="gd-note">
+            Stored locally in this browser (<code>localStorage</code>). You can also set the GitHub Actions repository variable <code>GDRIVE_CLIENT_ID</code> to bake it in.
+          </div>
+        </div>
+
+        <!-- View 2: Save Project Name -->
+        <div id="gd-view-save" class="gd-view">
+          <div class="gd-note">Save the current LMMS project to Google Drive. Subsequent saves will overwrite the same Drive file automatically.</div>
+          <input id="gd-save-name-input" class="gd-input" type="text" placeholder="MyTrack" autocomplete="off" />
+          <div class="gd-row">
+            <button id="gd-ext-mmpz" class="gd-btn primary" type="button">.mmpz (Compressed)</button>
+            <button id="gd-ext-mmp" class="gd-btn" type="button">.mmp (XML)</button>
+          </div>
+        </div>
+
+        <!-- View 3: Open File List -->
+        <div id="gd-view-open" class="gd-view">
+          <div class="gd-row">
+            <input id="gd-search-input" class="gd-input" type="search" placeholder="Filter Drive projects…" />
+            <button id="gd-refresh-btn" class="gd-btn" type="button">Refresh</button>
+          </div>
+          <div id="gd-file-list" class="gd-file-list"></div>
+          <div class="gd-row">
+            <button id="gd-save-new-btn" class="gd-btn" type="button">Save As New…</button>
+            <button id="gd-config-btn" class="gd-btn ghost" type="button">⚙ Client ID</button>
+          </div>
+        </div>
+      </div>
+      <div id="gd-footer" class="gd-footer">
+        <button id="gd-cancel-btn" class="gd-btn" type="button">Cancel</button>
+        <button id="gd-action-btn" class="gd-btn primary" type="button">Continue</button>
+      </div>
+    </div>
+  </div>
+
   <script>
+    window.LMMS_GDRIVE_CLIENT_ID = "__LMMS_GDRIVE_CLIENT_ID__";
+
     (function () {
       // Prevent iOS Safari pinch-zoom and double-tap zoom while letting Qt6 receive touchmove events.
       ['gesturestart', 'gesturechange', 'gestureend'].forEach(function (evt) {
@@ -151,6 +754,9 @@
 
       var lastTouchEnd = 0;
       document.addEventListener('touchend', function (e) {
+        if (e.target && e.target.closest && e.target.closest('input, select, textarea, button, #touch-piano-dock, #gdrive-modal, #studio-toast, #piano-collapsed-pill')) {
+          return;
+        }
         var now = Date.now();
         if (now - lastTouchEnd <= 300) {
           e.preventDefault();
@@ -341,7 +947,11 @@
           started = true;
           clearInterval(pollTimer);
           statusEl.textContent = 'Loading WebAssembly (~19 MB)…';
-          Promise.resolve(window.Module(lmmsConfig)).then(function () {
+          Promise.resolve(window.Module(lmmsConfig)).then(function (instance) {
+            window.lmmsModule = instance;
+            if (window.lmmsStudio && typeof window.lmmsStudio.attachModule === 'function') {
+              window.lmmsStudio.attachModule(instance);
+            }
             hideOverlay();
           }).catch(function (err) {
             console.error('[LMMS] Failed to initialize:', err);
@@ -355,6 +965,7 @@
     })();
   </script>
 
+  <script src="./touch-studio.js"></script>
   {{{ SCRIPT }}}
 </body>
 </html>
