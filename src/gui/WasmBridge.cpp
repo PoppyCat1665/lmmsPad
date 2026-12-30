@@ -83,15 +83,27 @@ namespace lmms::gui
 namespace
 {
 
+bool s_bridgeReady = false;
 std::array<QPointer<InstrumentTrack>, NumKeys> s_activeNoteTracks{};
 
 } // namespace
 
+void wasmBridgeSetReady(bool ready)
+{
+	s_bridgeReady = ready;
+}
+
+bool wasmBridgeIsReady()
+{
+	return s_bridgeReady;
+}
+
 void wasmBridgeNotifyState()
 {
+	if (!s_bridgeReady) { return; }
 	auto* song = Engine::getSong();
 	auto* gui = getGUI();
-	if (!song || !gui) { return; }
+	if (!song || !gui || !gui->mainWindow() || !gui->pianoRoll()) { return; }
 
 	auto* prw = gui->pianoRoll();
 	const int playing = song->isPlaying() ? 1 : 0;
@@ -172,6 +184,7 @@ void lmms_wasm_note_on(int key, int velocity)
 {
 	using namespace lmms;
 	using namespace lmms::gui;
+	if (!wasmBridgeIsReady()) { return; }
 
 	key = std::clamp(key, 0, NumKeys - 1);
 	velocity = std::clamp(velocity, 1, 127);
@@ -203,6 +216,7 @@ void lmms_wasm_note_off(int key)
 {
 	using namespace lmms;
 	using namespace lmms::gui;
+	if (!wasmBridgeIsReady()) { return; }
 
 	if (key < 0 || key >= NumKeys) { return; }
 
@@ -228,12 +242,14 @@ void lmms_wasm_note_off(int key)
 EMSCRIPTEN_KEEPALIVE
 void lmms_wasm_all_notes_off()
 {
+	if (!lmms::gui::wasmBridgeIsReady()) { return; }
 	lmms::gui::wasmBridgeClearActiveNotes();
 }
 
 EMSCRIPTEN_KEEPALIVE
 void lmms_wasm_set_record_snap(int enabled)
 {
+	if (!lmms::gui::wasmBridgeIsReady()) { return; }
 	auto* gui = lmms::gui::getGUI();
 	if (!gui) { return; }
 	if (auto* prw = gui->pianoRoll())
@@ -250,6 +266,7 @@ void lmms_wasm_set_record_snap(int enabled)
 EMSCRIPTEN_KEEPALIVE
 void lmms_wasm_set_snap_div(int denom)
 {
+	if (!lmms::gui::wasmBridgeIsReady()) { return; }
 	if (denom != 4 && denom != 8 && denom != 16 && denom != 32) { return; }
 	auto* gui = lmms::gui::getGUI();
 	if (!gui) { return; }
@@ -267,6 +284,7 @@ void lmms_wasm_set_snap_div(int denom)
 EMSCRIPTEN_KEEPALIVE
 void lmms_wasm_set_metronome(int enabled)
 {
+	if (!lmms::gui::wasmBridgeIsReady()) { return; }
 	auto* song = lmms::Engine::getSong();
 	if (!song) { return; }
 	song->metronome().setActive(enabled != 0);
@@ -283,6 +301,7 @@ void lmms_wasm_set_metronome(int enabled)
 EMSCRIPTEN_KEEPALIVE
 void lmms_wasm_set_count_in(int enabled)
 {
+	if (!lmms::gui::wasmBridgeIsReady()) { return; }
 	auto* gui = lmms::gui::getGUI();
 	if (!gui) { return; }
 	if (auto* prw = gui->pianoRoll())
@@ -299,6 +318,7 @@ void lmms_wasm_set_count_in(int enabled)
 EMSCRIPTEN_KEEPALIVE
 void lmms_wasm_toggle_play()
 {
+	if (!lmms::gui::wasmBridgeIsReady()) { return; }
 	auto* gui = lmms::gui::getGUI();
 	if (gui && gui->mainWindow())
 	{
@@ -309,6 +329,7 @@ void lmms_wasm_toggle_play()
 EMSCRIPTEN_KEEPALIVE
 void lmms_wasm_stop()
 {
+	if (!lmms::gui::wasmBridgeIsReady()) { return; }
 	auto* gui = lmms::gui::getGUI();
 	if (gui && gui->mainWindow())
 	{
@@ -319,6 +340,7 @@ void lmms_wasm_stop()
 EMSCRIPTEN_KEEPALIVE
 int lmms_wasm_save_project_vfs(const char* path)
 {
+	if (!lmms::gui::wasmBridgeIsReady()) { return 0; }
 	if (!path || !path[0]) { return 0; }
 	auto* song = lmms::Engine::getSong();
 	if (!song) { return 0; }
@@ -331,6 +353,7 @@ int lmms_wasm_save_project_vfs(const char* path)
 EMSCRIPTEN_KEEPALIVE
 int lmms_wasm_load_project_vfs(const char* path)
 {
+	if (!lmms::gui::wasmBridgeIsReady()) { return 0; }
 	if (!path || !path[0]) { return 0; }
 	auto* song = lmms::Engine::getSong();
 	auto* gui = lmms::gui::getGUI();
@@ -361,6 +384,7 @@ int lmms_wasm_load_project_vfs(const char* path)
 EMSCRIPTEN_KEEPALIVE
 void lmms_wasm_request_state()
 {
+	if (!lmms::gui::wasmBridgeIsReady()) { return; }
 	lmms::gui::wasmBridgeNotifyState();
 }
 

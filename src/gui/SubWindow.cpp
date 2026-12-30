@@ -157,7 +157,7 @@ void SubWindow::changeEvent( QEvent *event )
 
 void SubWindow::setVisible(bool visible)
 {
-	if (isDetached() || visible)
+	if (widget() && (isDetached() || visible))
 	{
 		// When detached, top-level window is the child widget itself. (This is janky and is best changed at some point.)
 		// For that reason we forward show/hide to the child widget, and don't touch the hidden attached window frame.
@@ -177,7 +177,7 @@ void SubWindow::setVisible(bool visible)
 void SubWindow::showEvent(QShowEvent* e)
 {
 	if (ConfigManager::inst()->value("ui", "detachbehavior", "show") == "detached") { detach(); }
-	if (isDetached())
+	if (widget() && isDetached())
 	{
 		widget()->setWindowState((widget()->windowState() & ~Qt::WindowMinimized) | Qt::WindowActive);
 	}
@@ -204,7 +204,7 @@ void SubWindow::setDetachable(bool on)
 
 bool SubWindow::isDetached() const
 {
-	return widget()->windowFlags().testFlag(Qt::Window);
+	return widget() != nullptr && widget()->windowFlags().testFlag(Qt::Window);
 }
 
 
@@ -585,7 +585,14 @@ bool SubWindow::eventFilter(QObject* obj, QEvent* event)
 			return QMdiSubWindow::eventFilter(obj, event);
 
 		case QEvent::Show:
+#if defined(__EMSCRIPTEN__) || defined(LMMS_TOUCH_UI)
+			if (!isMaximized())
+			{
+				layout()->setSizeConstraint(QLayout::SetMinAndMaxSize);
+			}
+#else
 			layout()->setSizeConstraint(QLayout::SetMinAndMaxSize);
+#endif
 			return QMdiSubWindow::eventFilter(obj, event);
 
 		default:

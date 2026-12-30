@@ -772,8 +772,10 @@ void MainWindow::finalize()
 	{
 		if (auto* oldSub = qobject_cast<SubWindow*>(rack->parentWidget()))
 		{
-			oldSub->setWidget(nullptr);
 			oldSub->hide();
+			oldSub->setWidget(nullptr);
+			m_workspace->removeSubWindow(oldSub);
+			oldSub->deleteLater();
 		}
 		rack->setParent(m_drawerRackPage);
 		rack->setMinimumWidth(0);
@@ -817,10 +819,15 @@ void MainWindow::finalize()
 		syncCompactToolbarState();
 		wasmBridgeNotifyState();
 	});
+	connect(Engine::getSong(), &Song::projectLoaded, this, [this]() {
+		syncCompactToolbarState();
+		wasmBridgeNotifyState();
+	});
 
 	activateWorkspaceTab(WorkspaceTab::Song);
 	syncCompactToolbarState();
 	layoutSlideOverDrawer();
+	wasmBridgeSetReady(true);
 	QTimer::singleShot(150, this, []() { wasmBridgeNotifyState(); });
 #else
 	// create tool-buttons
