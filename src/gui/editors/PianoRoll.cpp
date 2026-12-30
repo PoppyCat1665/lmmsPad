@@ -4409,12 +4409,16 @@ bool PianoRoll::event(QEvent* e)
 			{
 				const qreal dx = mid.x() - m_touchLastMidpoint.x();
 				const qreal dy = mid.y() - m_touchLastMidpoint.y();
-				m_touchLastMidpoint = mid;
+				m_touchLastMidpoint.setY(mid.y());
 
 				if (m_ppb > 0)
 				{
 					const int tickDelta = qRound(dx * TimePos::ticksPerBar() / m_ppb);
-					m_leftRightScroll->setValue(m_leftRightScroll->value() - tickDelta);
+					if (tickDelta != 0)
+					{
+						m_touchLastMidpoint.setX(mid.x());
+						m_leftRightScroll->setValue(m_leftRightScroll->value() - tickDelta);
+					}
 				}
 
 				const int keyStep = std::max(1, m_keyLineHeight);

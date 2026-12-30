@@ -111,10 +111,14 @@ bool PatternEditor::event(QEvent* e)
 			else
 			{
 				const qreal dy = mid.y() - m_touchLastMidpoint.y();
-				m_touchLastMidpoint = mid;
-				if (auto* vbar = contentWidget()->verticalScrollBar())
+				const int yStep = qRound(dy);
+				if (yStep != 0)
 				{
-					vbar->setValue(vbar->value() - qRound(dy));
+					m_touchLastMidpoint.setY(mid.y());
+					if (auto* vbar = contentWidget()->verticalScrollBar())
+					{
+						vbar->setValue(vbar->value() - yStep);
+					}
 				}
 			}
 			te->accept();

@@ -60,6 +60,14 @@ AudioSdl::AudioSdl(bool& _success_ful, AudioEngine* _audioEngine)
 
 	m_audioHandle.channels = channels();
 	m_audioHandle.samples = _audioEngine->framesPerAudioBuffer();
+#ifdef __EMSCRIPTEN__
+	// Single-threaded Emscripten SDL2 runs ScriptProcessorNode on the main thread;
+	// keep a safe floor so UI drags never trigger crackling/underruns.
+	if (m_audioHandle.samples < 1024)
+	{
+		m_audioHandle.samples = 1024;
+	}
+#endif
 
 	m_audioHandle.callback = sdlAudioCallback;
 	m_audioHandle.userdata = this;

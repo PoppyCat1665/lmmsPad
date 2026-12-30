@@ -625,12 +625,16 @@ bool SongEditor::event(QEvent* e)
 			{
 				const qreal dx = mid.x() - m_touchLastMidpoint.x();
 				const qreal dy = mid.y() - m_touchLastMidpoint.y();
-				m_touchLastMidpoint = mid;
+				m_touchLastMidpoint.setY(mid.y());
 
 				if (pixelsPerBar() > 0)
 				{
 					const int tickDelta = qRound(dx / pixelsPerBar() * TimePos::ticksPerBar());
-					m_leftRightScroll->setValue(m_leftRightScroll->value() - tickDelta);
+					if (tickDelta != 0)
+					{
+						m_touchLastMidpoint.setX(mid.x());
+						m_leftRightScroll->setValue(m_leftRightScroll->value() - tickDelta);
+					}
 				}
 
 				if (auto* vbar = contentWidget()->verticalScrollBar())

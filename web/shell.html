@@ -242,6 +242,37 @@
       var failed = false;
       var started = false;
 
+      // Qt 6.7 WASM renders .qt-screen/.qt-window/<canvas> inside a shadow DOM,
+      // so light-DOM CSS selectors cannot reach the canvas and touch-action does not inherit.
+      function injectShadowTouchStyles() {
+        var host = document.getElementById('qt-shadow-container');
+        if (!host || !host.shadowRoot) return false;
+        if (host.shadowRoot.getElementById('lmms-touch-style')) return true;
+        var style = document.createElement('style');
+        style.id = 'lmms-touch-style';
+        style.textContent = [
+          ':host, .qt-screen, .qt-window, canvas {',
+          '  touch-action: none !important;',
+          '  overscroll-behavior: none !important;',
+          '  -webkit-user-select: none !important;',
+          '  user-select: none !important;',
+          '  -webkit-touch-callout: none !important;',
+          '  -webkit-tap-highlight-color: transparent !important;',
+          '}'
+        ].join('\n');
+        host.shadowRoot.appendChild(style);
+        return true;
+      }
+
+      if (!injectShadowTouchStyles() && typeof MutationObserver !== 'undefined') {
+        var shadowObserver = new MutationObserver(function () {
+          if (injectShadowTouchStyles()) {
+            shadowObserver.disconnect();
+          }
+        });
+        shadowObserver.observe(container, { childList: true, subtree: true });
+      }
+
       function hideOverlay() {
         if (!failed) {
           overlay.classList.add('hidden');
