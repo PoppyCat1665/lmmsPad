@@ -4857,7 +4857,7 @@ void PianoRoll::startRecordSnapPlayback()
 		}
 		m_countInTotalBeats = std::max(1, Engine::getSong()->getTimeSigModel().getNumerator());
 		const int denom = std::max(1, Engine::getSong()->getTimeSigModel().getDenominator());
-		const int bpm = std::max(10, Engine::getSong()->getTempo());
+		const int bpm = std::max(10, static_cast<int>(Engine::getSong()->getTempo()));
 		const int beatMs = std::max(100, qRound(60000.0 * (4.0 / static_cast<double>(denom)) / static_cast<double>(bpm)));
 		m_countingIn = true;
 		m_countInBeat = 0;

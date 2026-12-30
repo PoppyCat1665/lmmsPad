@@ -50,8 +50,8 @@ EM_JS(void, js_lmms_sync_state, (
 			metronome: !!metronome,
 			countIn: !!countIn,
 			countInBeat: countInBeat,
-			instrumentName: instrName ? UTF8ToString(instrName) : '',
-			projectName: projName ? UTF8ToString(projName) : ''
+			instrumentName: instrName ? UTF8ToString(instrName) : "",
+			projectName: projName ? UTF8ToString(projName) : ""
 		});
 	}
 });

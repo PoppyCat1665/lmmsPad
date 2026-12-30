@@ -243,7 +243,7 @@ MainWindow::MainWindow() :
 	sideBarContentLayout->setSpacing(0);
 	sideBarContentLayout->setContentsMargins(0, 0, 0, 0);
 
-	auto addDrawerBrowserTab = [this, sideBarContentWidget, sideBarContentLayout](SideBarWidget* sbw) {
+	auto addDrawerBrowserTab = [this, sideBarContentLayout](SideBarWidget* sbw) {
 		m_sideBar->appendTab(sbw);
 		sideBarContentLayout->addWidget(sbw);
 	};
