@@ -258,6 +258,18 @@
           '  user-select: none !important;',
           '  -webkit-touch-callout: none !important;',
           '  -webkit-tap-highlight-color: transparent !important;',
+          '}',
+          '.qt-screen {',
+          '  --border-width: 0px !important;',
+          '}',
+          '.qt-window.maximized,',
+          '.qt-window.frameless {',
+          '  border: 0 !important;',
+          '  box-shadow: none !important;',
+          '  background-color: #14171a !important;',
+          '}',
+          '.qt-window.maximized > .title-bar {',
+          '  display: none !important;',
           '}'
         ].join('\n');
         host.shadowRoot.appendChild(style);

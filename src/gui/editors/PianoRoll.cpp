@@ -2475,8 +2475,20 @@ void PianoRoll::mouseReleaseEvent( QMouseEvent * me )
 			// moved properly according to new starting-
 			// time in the note-array of clip
 			m_midiClip->rearrangeAllNotes();
-
+#if defined(__EMSCRIPTEN__) || defined(LMMS_TOUCH_UI)
+			m_midiClip->updateLength();
+			m_midiClip->dataChanged();
+			Engine::getSong()->setModified();
+#endif
 		}
+#if defined(__EMSCRIPTEN__) || defined(LMMS_TOUCH_UI)
+		else if( m_action == Action::ResizeNote && hasValidMidiClip() )
+		{
+			m_midiClip->updateLength();
+			m_midiClip->dataChanged();
+			Engine::getSong()->setModified();
+		}
+#endif
 		else if (m_action == Action::Strum || m_strumEnabled)
 		{
 			m_strumEnabled = false;
@@ -3435,10 +3447,10 @@ void PianoRoll::dragNotes(int x, int y, bool alt, bool shift, bool ctrl)
 	}
 
 #if defined(__EMSCRIPTEN__) || defined(LMMS_TOUCH_UI)
-	if (!noteChanged)
-	{
-		return;
-	}
+	// Defer cross-window clip updates (SongEditor/MidiClipView/title bar) until
+	// mouseReleaseEvent so dragging notes quickly only repaints PianoRoll.
+	Q_UNUSED(noteChanged);
+	return;
 #endif
 	m_midiClip->updateLength();
 	m_midiClip->dataChanged();

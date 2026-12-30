@@ -854,7 +854,11 @@ int main( int argc, char * * argv )
 		getGUI()->mainWindow()->show();
 		if( fullscreen )
 		{
+#ifdef __EMSCRIPTEN__
+			getGUI()->mainWindow()->showFullScreen();
+#else
 			getGUI()->mainWindow()->showMaximized();
+#endif
 		}
 
 		// Handle macOS-style FileOpen QEvents, unless the user chose to recover
