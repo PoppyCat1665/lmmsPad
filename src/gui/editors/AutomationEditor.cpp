@@ -36,6 +36,9 @@
 #include <QStyleOption>
 #include <QToolTip>
 #if defined(__EMSCRIPTEN__) || defined(LMMS_TOUCH_UI)
+#include <QLineF>
+#include <QTabletEvent>
+#include <QTimer>
 #include <QTouchEvent>
 #endif
 #include <cmath>
@@ -155,6 +158,33 @@ AutomationEditor::AutomationEditor() :
 	setFocus();
 #if defined(__EMSCRIPTEN__) || defined(LMMS_TOUCH_UI)
 	setAttribute(Qt::WA_AcceptTouchEvents, true);
+	m_touchLongPressTimer = new QTimer(this);
+	m_touchLongPressTimer->setSingleShot(true);
+	m_touchLongPressTimer->setInterval(600);
+	connect(m_touchLongPressTimer, &QTimer::timeout, this, [this]() {
+		if (m_twoFingerPanning || m_touchLongPressFired || m_editMode == EditMode::Erase || !validClip())
+		{
+			return;
+		}
+		m_touchLongPressFired = true;
+		m_holdEraseActive = true;
+		m_preHoldEditMode = m_editMode;
+		m_editMode = EditMode::Erase;
+		m_action = Action::EraseValues;
+		TextFloat::displayMessage(tr("Erase Mode"),
+			tr("Drag to erase points; release to return"),
+			embed::getIconPixmap("edit_erase"), 1500);
+		const QPointF globalPos = mapToGlobal(m_touchStartPos);
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+		QMouseEvent erasePress(QEvent::MouseButtonPress, m_touchStartPos, globalPos,
+			Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+#else
+		QMouseEvent erasePress(QEvent::MouseButtonPress, m_touchStartPos, m_touchStartPos, globalPos,
+			Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+#endif
+		mousePressEvent(&erasePress);
+		update();
+	});
 #endif
 }
 
@@ -396,6 +426,23 @@ void AutomationEditor::mousePressEvent( QMouseEvent* mouseEvent )
 	{
 		return;
 	}
+
+#if defined(__EMSCRIPTEN__) || defined(LMMS_TOUCH_UI)
+	if (mouseEvent->button() == Qt::LeftButton && !m_holdEraseActive)
+	{
+		m_touchLongPressFired = false;
+		if (m_touchLongPressTimer)
+		{
+			m_touchLongPressTimer->stop();
+			if (!m_activePointerIsPen && mouseEvent->source() != Qt::MouseEventNotSynthesized
+				&& m_editMode == EditMode::Draw)
+			{
+				m_touchStartPos = position(mouseEvent);
+				m_touchLongPressTimer->start(600);
+			}
+		}
+	}
+#endif
 
 	// Some helper lambda functions to avoid repetition of code
 	auto eraseNode = [this](timeMap::iterator node)
@@ -690,6 +737,20 @@ void AutomationEditor::mouseDoubleClickEvent(QMouseEvent * mouseEvent)
 
 void AutomationEditor::mouseReleaseEvent(QMouseEvent * mouseEvent )
 {
+#if defined(__EMSCRIPTEN__) || defined(LMMS_TOUCH_UI)
+	if (m_touchLongPressTimer)
+	{
+		m_touchLongPressTimer->stop();
+	}
+	if (m_holdEraseActive && mouseEvent->button() == Qt::LeftButton)
+	{
+		m_editMode = m_preHoldEditMode;
+		m_holdEraseActive = false;
+		m_touchLongPressFired = false;
+		m_action = Action::None;
+		update();
+	}
+#endif
 	bool mustRepaint = false;
 
 	if (mouseEvent->button() == Qt::LeftButton)
@@ -731,6 +792,14 @@ void AutomationEditor::mouseMoveEvent(QMouseEvent * mouseEvent )
 	}
 
 	const auto pos = position(mouseEvent);
+
+#if defined(__EMSCRIPTEN__) || defined(LMMS_TOUCH_UI)
+	if (m_touchLongPressTimer && m_touchLongPressTimer->isActive()
+		&& QLineF(m_touchStartPos, QPointF(pos)).length() > 10.0)
+	{
+		m_touchLongPressTimer->stop();
+	}
+#endif
 
 	// If the mouse y position is inside the Automation Editor viewport
 	if (pos.y() > TOP_MARGIN)
@@ -1629,6 +1698,48 @@ bool AutomationEditor::event(QEvent* e)
 {
 	switch (e->type())
 	{
+	case QEvent::TabletPress:
+	{
+		auto* te = static_cast<QTabletEvent*>(e);
+		if (te->button() == Qt::LeftButton && m_editMode == EditMode::Draw && !m_holdEraseActive)
+		{
+			m_activePointerIsPen = true;
+			m_touchLongPressFired = false;
+			m_touchStartPos = te->position();
+			if (m_touchLongPressTimer)
+			{
+				m_touchLongPressTimer->start(500);
+			}
+		}
+		break;
+	}
+	case QEvent::TabletMove:
+	{
+		auto* te = static_cast<QTabletEvent*>(e);
+		if (m_touchLongPressTimer && m_touchLongPressTimer->isActive()
+			&& QLineF(m_touchStartPos, te->position()).length() > 10.0)
+		{
+			m_touchLongPressTimer->stop();
+		}
+		break;
+	}
+	case QEvent::TabletRelease:
+	{
+		if (m_touchLongPressTimer)
+		{
+			m_touchLongPressTimer->stop();
+		}
+		m_activePointerIsPen = false;
+		if (m_holdEraseActive)
+		{
+			m_editMode = m_preHoldEditMode;
+			m_holdEraseActive = false;
+			m_touchLongPressFired = false;
+			m_action = Action::None;
+			update();
+		}
+		break;
+	}
 	case QEvent::TouchBegin:
 	case QEvent::TouchUpdate:
 	{
@@ -1640,6 +1751,10 @@ bool AutomationEditor::event(QEvent* e)
 #endif
 		if (pts.size() >= 2)
 		{
+			if (m_touchLongPressTimer)
+			{
+				m_touchLongPressTimer->stop();
+			}
 #if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
 			const QPointF p0 = pts.at(0).position();
 			const QPointF p1 = pts.at(1).position();
@@ -1736,6 +1851,10 @@ bool AutomationEditor::event(QEvent* e)
 	}
 	case QEvent::TouchEnd:
 	case QEvent::TouchCancel:
+		if (m_touchLongPressTimer)
+		{
+			m_touchLongPressTimer->stop();
+		}
 		if (m_twoFingerPanning)
 		{
 			m_twoFingerPanning = false;

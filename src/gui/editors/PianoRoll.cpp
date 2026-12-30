@@ -45,6 +45,7 @@
 #if defined(__EMSCRIPTEN__) || defined(LMMS_TOUCH_UI)
 #include <QLineF>
 #include <QTimer>
+#include <QTabletEvent>
 #include <QTouchEvent>
 #endif
 
@@ -332,25 +333,30 @@ PianoRoll::PianoRoll() :
 	m_touchLongPressTimer->setSingleShot(true);
 	m_touchLongPressTimer->setInterval(600);
 	connect(m_touchLongPressTimer, &QTimer::timeout, this, [this]() {
-		if (m_twoFingerPanning || m_touchLongPressFired)
+		if (m_twoFingerPanning || m_touchLongPressFired || m_editMode == EditMode::Erase || !hasValidMidiClip())
 		{
 			return;
 		}
 		m_touchLongPressFired = true;
+		m_holdEraseActive = true;
+		m_preHoldEditMode = m_editMode;
+		pauseTestNotes(true);
+		m_editMode = EditMode::Erase;
+		m_action = Action::None;
+		setCursor(Qt::ArrowCursor);
+		TextFloat::displayMessage(tr("Erase Mode"),
+			tr("Drag to erase notes; release to return"),
+			embed::getIconPixmap("edit_erase"), 1500);
 		const QPointF globalPos = mapToGlobal(m_touchStartPos);
 #if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
-		QMouseEvent pressEvent(QEvent::MouseButtonPress, m_touchStartPos, globalPos,
-			Qt::RightButton, Qt::RightButton, Qt::NoModifier);
-		QMouseEvent releaseEvent(QEvent::MouseButtonRelease, m_touchStartPos, globalPos,
-			Qt::RightButton, Qt::NoButton, Qt::NoModifier);
+		QMouseEvent erasePress(QEvent::MouseButtonPress, m_touchStartPos, globalPos,
+			Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
 #else
-		QMouseEvent pressEvent(QEvent::MouseButtonPress, m_touchStartPos, m_touchStartPos, globalPos,
-			Qt::RightButton, Qt::RightButton, Qt::NoModifier);
-		QMouseEvent releaseEvent(QEvent::MouseButtonRelease, m_touchStartPos, m_touchStartPos, globalPos,
-			Qt::RightButton, Qt::NoButton, Qt::NoModifier);
+		QMouseEvent erasePress(QEvent::MouseButtonPress, m_touchStartPos, m_touchStartPos, globalPos,
+			Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
 #endif
-		mousePressEvent(&pressEvent);
-		mouseReleaseEvent(&releaseEvent);
+		mousePressEvent(&erasePress);
+		update();
 	});
 #endif
 
@@ -2046,13 +2052,6 @@ void PianoRoll::mousePressEvent(QMouseEvent * me )
 
 					// play the note
 					testPlayNote( m_currentNote );
-#if defined(__EMSCRIPTEN__) || defined(LMMS_TOUCH_UI)
-					if (!is_new_note && me->source() != Qt::MouseEventNotSynthesized && m_touchLongPressTimer)
-					{
-						m_touchStartPos = pos;
-						m_touchLongPressTimer->start();
-					}
-#endif
 				}
 
 				Engine::getSong()->setModified();
@@ -2436,10 +2435,13 @@ void PianoRoll::mouseReleaseEvent( QMouseEvent * me )
 	{
 		m_touchLongPressTimer->stop();
 	}
-	if (me->button() == Qt::LeftButton && m_touchLongPressFired)
+	if (m_holdEraseActive && me->button() == Qt::LeftButton)
 	{
+		m_editMode = m_preHoldEditMode;
+		m_holdEraseActive = false;
 		m_touchLongPressFired = false;
-		return;
+		m_action = Action::None;
+		update();
 	}
 #endif
 	m_drawingNewNote = nullptr; // Stop drawing new note if doing so
@@ -2575,10 +2577,6 @@ void PianoRoll::mouseMoveEvent( QMouseEvent * me )
 	const auto pos = position(me);
 
 #if defined(__EMSCRIPTEN__) || defined(LMMS_TOUCH_UI)
-	if (m_touchLongPressFired)
-	{
-		return;
-	}
 	if (m_touchLongPressTimer && m_touchLongPressTimer->isActive()
 		&& QLineF(m_touchStartPos, QPointF(pos)).length() > 10.0)
 	{
@@ -4527,6 +4525,12 @@ void PianoRoll::focusOutEvent( QFocusEvent * )
 	{
 		m_touchLongPressTimer->stop();
 	}
+	if (m_holdEraseActive)
+	{
+		m_editMode = m_preHoldEditMode;
+		m_holdEraseActive = false;
+	}
+	m_activePointerIsPen = false;
 	m_touchLongPressFired = false;
 	m_twoFingerPanning = false;
 #endif

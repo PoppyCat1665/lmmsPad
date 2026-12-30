@@ -530,6 +530,9 @@ private:
 	qreal m_touchVertAccum = 0.0;
 	QPointF m_touchStartPos;
 	bool m_touchLongPressFired = false;
+	bool m_holdEraseActive = false;
+	bool m_activePointerIsPen = false;
+	EditMode m_preHoldEditMode = EditMode::Draw;
 	QTimer* m_touchLongPressTimer = nullptr;
 #endif
 

@@ -40,6 +40,9 @@
 
 class QPushButton;
 class QScrollBar;
+#if defined(__EMSCRIPTEN__) || defined(LMMS_TOUCH_UI)
+class QTimer;
+#endif
 
 namespace lmms
 {
@@ -307,6 +310,12 @@ private:
 	QPointF m_touchLastMidpoint;
 	qreal m_touchLastDistX = 0.0;
 	qreal m_touchLastDistY = 0.0;
+	QPointF m_touchStartPos;
+	bool m_touchLongPressFired = false;
+	bool m_holdEraseActive = false;
+	bool m_activePointerIsPen = false;
+	EditMode m_preHoldEditMode = EditMode::Draw;
+	QTimer* m_touchLongPressTimer = nullptr;
 #endif
 
 	friend class AutomationEditorWindow;
