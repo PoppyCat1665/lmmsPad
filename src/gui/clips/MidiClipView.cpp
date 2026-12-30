@@ -38,6 +38,9 @@
 #include "DeprecationHelper.h"
 #include "GuiApplication.h"
 #include "InstrumentTrackView.h"
+#if defined(__EMSCRIPTEN__) || defined(LMMS_TOUCH_UI)
+#include "MainWindow.h"
+#endif
 #include "MidiClip.h"
 #include "PianoRoll.h"
 #include "RenameDialog.h"
