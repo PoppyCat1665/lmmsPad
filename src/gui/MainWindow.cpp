@@ -36,15 +36,19 @@
 #include <QSplitter>
 #if defined(__EMSCRIPTEN__) || defined(LMMS_TOUCH_UI)
 #include <QComboBox>
+#include <QDateTime>
 #include <QHBoxLayout>
+#include <QLineEdit>
+#include <QMenu>
 #include <QPushButton>
 #include <QResizeEvent>
 #include <QSignalBlocker>
-#include <QSpinBox>
 #include <QStackedWidget>
 #include <QStyle>
 #include <QToolButton>
+#include <QTouchEvent>
 #include <QVBoxLayout>
+#include "AutomatableModelView.h"
 #include "WasmBridge.h"
 #endif
 
@@ -122,7 +126,6 @@ MainWindow::MainWindow() :
 		"#compactTopBar { background-color: #11161d; border-bottom: 1px solid #26303d; }"
 		"#compactTopBar QPushButton, #compactTopBar QToolButton {"
 		"  background-color: #1b222c; color: #dbe4ee; border: 1px solid #2c3746;"
-		"  border-radius: 6px; padding: 3px 8px; font-size: 12px; font-weight: 6: 1px solid #2c3746;"
 		"  border-radius: 6px; padding: 3px 8px; font-size: 12px; font-weight: 600; min-height: 24px;"
 		"}"
 		"#compactTopBar QPushButton:hover, #compactTopBar QToolButton:hover { background-color: #242e3b; }"
@@ -135,12 +138,15 @@ MainWindow::MainWindow() :
 		"#compactTopBar QPushButton#playBtn[playing=\"true\"] {"
 		"  background-color: #10b981; color: #071410; border-color: #34d399;"
 		"}"
-		"#compactTopBar QComboBox, #compactTopBar QSpinBox {"
+		"#compactTopBar QComboBox {"
 		"  background-color: #1b222c; color: #e6edf3; border: 1px solid #2c3746;"
 		"  border-radius: 6px; padding: 2px 6px; font-size: 12px; min-height: 24px;"
 		"}"
 		"#compactTopBar QComboBox::drop-down { border: 0; width: 16px; }"
-		"#compactTopBar QSpinBox::up-button, #compactTopBar QSpinBox::down-button { width: 16px; }"
+		"#compactTopBar QPushButton#tempoBtn {"
+		"  background-color: #1c2430; color: #e6edf3; border: 1px solid #304056;"
+		"  font-weight: 700; min-width: 68px;"
+		"}"
 		"#compactTopBar QPushButton#driveSaveBtn {"
 		"  background-color: #163029; color: #6ee7b7; border-color: #255b49;"
 		"}"

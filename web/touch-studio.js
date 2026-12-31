@@ -40,9 +40,16 @@
     metronome: false,
     countIn: false,
     countInBeat: 0,
+    tempo: 140,
     instrumentName: 'TripleOscillator',
     projectName: ''
   };
+
+  // Tempo popover state
+  var tempoOpen = false;
+  var tempoInitialBpm = 140;
+  var tempoEntryDigits = '';
+  var tapTimes = [];
 
   // Multi-touch tracking
   var activePointers = new Map(); // pointerId -> { midi, el }
@@ -98,6 +105,16 @@
   var gdFileListEl = document.getElementById('gd-file-list');
   var gdSaveNewBtn = document.getElementById('gd-save-new-btn');
   var gdConfigBtn = document.getElementById('gd-config-btn');
+
+  // Tempo popover refs
+  var tempoPopoverEl = document.getElementById('tempo-popover');
+  var tempoReadoutEl = document.getElementById('tempo-readout');
+  var tempoEntryHintEl = document.getElementById('tempo-entry-hint');
+  var tempoSliderEl = document.getElementById('tempo-slider');
+  var tempoTapBtn = document.getElementById('tempo-tap-btn');
+  var tempoCloseBtn = document.getElementById('tempo-close-btn');
+  var tempoCancelBtn = document.getElementById('tempo-cancel-btn');
+  var tempoDoneBtn = document.getElementById('tempo-done-btn');
 
   function showToast(msg, kind, durationMs) {
     if (!toastEl) return;
