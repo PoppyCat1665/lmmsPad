@@ -190,6 +190,26 @@ void ClipView::remove()
 	m_trackView->update();
 }
 
+#if defined(__EMSCRIPTEN__) || defined(LMMS_TOUCH_UI)
+void ClipView::cancelTouchInteraction()
+{
+	m_action = Action::None;
+	if (m_clip)
+	{
+		m_clip->setJournalling(true);
+	}
+	if (s_textFloat)
+	{
+		s_textFloat->hide();
+	}
+	delete m_hint;
+	m_hint = nullptr;
+	setMarkerEnabled(false);
+	setCursor(Qt::ArrowCursor);
+	update();
+}
+#endif
+
 
 
 
@@ -459,6 +479,12 @@ void ClipView::mousePressEvent( QMouseEvent * me )
 	setInitialOffsets();
 	if( !fixedClips() && me->button() == Qt::LeftButton )
 	{
+#if defined(__EMSCRIPTEN__) || defined(LMMS_TOUCH_UI)
+		if (auto* se = getGUI()->songEditor(); se && se->m_editor)
+		{
+			se->m_editor->recordTouchClipInteraction(this);
+		}
+#endif
 		const bool knifeMode = m_trackView->trackContainerView()->knifeMode();
 
 		if (me->modifiers() & KBD_COPY_MODIFIER && !knifeMode)

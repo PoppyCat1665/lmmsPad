@@ -1766,6 +1766,12 @@ void PianoRoll::mousePressEvent(QMouseEvent * me )
 		{
 			m_touchLongPressTimer->stop();
 		}
+		m_touchCreatedNotes.clear();
+		m_touchSavedNotes.clear();
+		m_touchErasedNote.reset();
+		m_touchHadExistingMove = false;
+		m_touchRollbackClip = m_midiClip;
+		m_touchCanRollback = true;
 	}
 #endif
 
@@ -1963,6 +1969,12 @@ void PianoRoll::mousePressEvent(QMouseEvent * me )
 					new_note.setPanning( m_lastNotePanning );
 					new_note.setVolume( m_lastNoteVolume );
 					created_new_note = m_midiClip->addNote( new_note );
+#if defined(__EMSCRIPTEN__) || defined(LMMS_TOUCH_UI)
+					if (created_new_note)
+					{
+						m_touchCreatedNotes.push_back(created_new_note);
+					}
+#endif
 
 					if (drawingNote) { m_drawingNewNote = created_new_note; }
 
@@ -1984,7 +1996,15 @@ void PianoRoll::mousePressEvent(QMouseEvent * me )
 							new_note.setSelected( true );
 							new_note.setPanning( m_lastNotePanning );
 							new_note.setVolume( m_lastNoteVolume );
-							m_midiClip->addNote( new_note );
+							Note* addedChordNote = m_midiClip->addNote( new_note );
+#if defined(__EMSCRIPTEN__) || defined(LMMS_TOUCH_UI)
+							if (addedChordNote)
+							{
+								m_touchCreatedNotes.push_back(addedChordNote);
+							}
+#else
+							Q_UNUSED(addedChordNote);
+#endif
 						}
 					}
 
@@ -2029,6 +2049,13 @@ void PianoRoll::mousePressEvent(QMouseEvent * me )
 					note->setOldKey( note->key() );
 					note->setOldPos( note->pos() );
 					note->setOldLength( note->length() );
+#if defined(__EMSCRIPTEN__) || defined(LMMS_TOUCH_UI)
+					if (!is_new_note)
+					{
+						m_touchSavedNotes.push_back({ note, note->pos(), note->key(), note->length(), note->selected() });
+						m_touchHadExistingMove = true;
+					}
+#endif
 
 					m_moveBoundaryLeft = qMin(note->pos().getTicks(), (tick_t) m_moveBoundaryLeft);
 					m_moveBoundaryRight = qMax((int) note->endPos(), m_moveBoundaryRight);
@@ -2111,6 +2138,9 @@ void PianoRoll::mousePressEvent(QMouseEvent * me )
 				if (it != notes.rend())
 				{
 					m_midiClip->addJournalCheckPoint();
+#if defined(__EMSCRIPTEN__) || defined(LMMS_TOUCH_UI)
+					m_touchErasedNote = **it;
+#endif
 					m_midiClip->removeNote( *it );
 					Engine::getSong()->setModified();
 				}
@@ -4453,137 +4483,214 @@ void PianoRoll::wheelEvent(QWheelEvent * we )
 }
 
 #if defined(__EMSCRIPTEN__) || defined(LMMS_TOUCH_UI)
+void PianoRoll::beginTwoFingerTouch(const QPointF& p0, const QPointF& p1, bool allowRollback)
+{
+	if (m_touchLongPressTimer)
+	{
+		m_touchLongPressTimer->stop();
+	}
+	if (m_holdEraseActive)
+	{
+		m_editMode = m_preHoldEditMode;
+		m_holdEraseActive = false;
+	}
+	m_touchLongPressFired = false;
+
+	// Silence all preview audio immediately.
+	pauseTestNotes(true);
+	if (hasValidMidiClip())
+	{
+		for (Note* note : m_midiClip->notes())
+		{
+			if (note->isPlaying())
+			{
+				m_midiClip->instrumentTrack()->pianoModel()->handleKeyRelease(note->key());
+				pauseChordNotes(note->key());
+				note->setIsPlaying(false);
+			}
+		}
+		m_midiClip->instrumentTrack()->pianoModel()->handleKeyRelease(m_lastKey);
+		pauseChordNotes(m_lastKey);
+	}
+
+	m_action = Action::None;
+	m_currentNote = nullptr;
+	m_drawingNewNote = nullptr;
+	m_mouseDownRight = false;
+	if (s_textFloat)
+	{
+		s_textFloat->hide();
+	}
+	setCursor(Qt::ArrowCursor);
+
+	if (allowRollback && m_touchCanRollback && hasValidMidiClip() && m_midiClip == m_touchRollbackClip)
+	{
+		m_midiClip->saveJournallingState(false);
+		bool changed = false;
+
+		if (!m_touchCreatedNotes.empty())
+		{
+			for (Note* created : m_touchCreatedNotes)
+			{
+				const NoteVector& currentNotes = m_midiClip->notes();
+				if (std::find(currentNotes.begin(), currentNotes.end(), created) != currentNotes.end())
+				{
+					m_midiClip->removeNote(created);
+					changed = true;
+				}
+			}
+		}
+		else if (m_touchHadExistingMove && !m_touchSavedNotes.empty())
+		{
+			const NoteVector& currentNotes = m_midiClip->notes();
+			for (const auto& saved : m_touchSavedNotes)
+			{
+				if (std::find(currentNotes.begin(), currentNotes.end(), saved.note) != currentNotes.end())
+				{
+					saved.note->setPos(saved.pos);
+					saved.note->setKey(saved.key);
+					saved.note->setLength(saved.length);
+					saved.note->setSelected(saved.selected);
+					changed = true;
+				}
+			}
+			if (changed)
+			{
+				m_midiClip->rearrangeAllNotes();
+			}
+		}
+		else if (m_touchErasedNote.has_value())
+		{
+			m_midiClip->addNote(*m_touchErasedNote, false);
+			changed = true;
+		}
+
+		m_midiClip->restoreJournallingState();
+		if (changed)
+		{
+			m_midiClip->updateLength();
+			m_midiClip->dataChanged();
+		}
+	}
+
+	m_touchCreatedNotes.clear();
+	m_touchSavedNotes.clear();
+	m_touchErasedNote.reset();
+	m_touchHadExistingMove = false;
+	m_touchRollbackClip = nullptr;
+	m_touchCanRollback = false;
+
+	m_twoFingerPanning = true;
+	m_touchLastMidpoint = (p0 + p1) * 0.5;
+	m_touchLastDistX = std::abs(p0.x() - p1.x());
+	m_touchLastDistY = std::abs(p0.y() - p1.y());
+	m_touchHorizAccum = 0.0;
+	m_touchVertAccum = 0.0;
+	update();
+}
+
+void PianoRoll::updateTwoFingerTouch(const QPointF& p0, const QPointF& p1)
+{
+	if (!m_twoFingerPanning) { return; }
+
+	const QPointF mid = (p0 + p1) * 0.5;
+	const qreal distX = std::abs(p0.x() - p1.x());
+	const qreal distY = std::abs(p0.y() - p1.y());
+	const qreal dx = mid.x() - m_touchLastMidpoint.x();
+	const qreal dy = mid.y() - m_touchLastMidpoint.y();
+	m_touchLastMidpoint = mid;
+
+	// Natural touch pan: drag canvas with fingers simultaneously in X and Y.
+	if (m_ppb > 0 && m_leftRightScroll)
+	{
+		m_touchHorizAccum += dx * TimePos::ticksPerBar() / m_ppb;
+		const int tickDelta = static_cast<int>(m_touchHorizAccum);
+		if (tickDelta != 0)
+		{
+			m_touchHorizAccum -= tickDelta;
+			m_leftRightScroll->setValue(m_leftRightScroll->value() - tickDelta);
+		}
+	}
+
+	const int keyStep = std::max(1, m_keyLineHeight);
+	m_touchVertAccum += dy;
+	if (std::abs(m_touchVertAccum) >= keyStep)
+	{
+		const int rows = static_cast<int>(m_touchVertAccum / keyStep);
+		m_touchVertAccum -= rows * keyStep;
+		if (m_topBottomScroll)
+		{
+			m_topBottomScroll->setValue(m_topBottomScroll->value() - rows);
+		}
+	}
+
+	// Independent horizontal pinch-zoom (anchored under midpoint X).
+	if (m_touchLastDistX <= 18.0 && distX > 18.0)
+	{
+		m_touchLastDistX = distX;
+	}
+	else if (m_touchLastDistX > 18.0 && distX > 18.0 && m_ppb > 0)
+	{
+		const qreal ratioX = distX / m_touchLastDistX;
+		int zx = m_zoomingModel.value();
+		if (ratioX >= 1.12)
+		{
+			zx++;
+			m_touchLastDistX = distX;
+		}
+		else if (ratioX <= 0.89)
+		{
+			zx--;
+			m_touchLastDistX = distX;
+		}
+		zx = qBound(0, zx, m_zoomingModel.size() - 1);
+		if (zx != m_zoomingModel.value())
+		{
+			const int x = (static_cast<int>(mid.x()) - m_whiteKeyWidth) * TimePos::ticksPerBar();
+			const int ticks = x / m_ppb;
+			const int newTicks = x / static_cast<int>(DEFAULT_PR_PPB * m_zoomLevels[zx]);
+			m_leftRightScroll->setValue(m_leftRightScroll->value() + ticks - newTicks);
+			m_zoomingModel.setValue(zx);
+		}
+	}
+
+	// Independent vertical pinch-zoom (no axis lock).
+	if (m_touchLastDistY <= 18.0 && distY > 18.0)
+	{
+		m_touchLastDistY = distY;
+	}
+	else if (m_touchLastDistY > 18.0 && distY > 18.0)
+	{
+		const qreal ratioY = distY / m_touchLastDistY;
+		int zy = m_zoomingYModel.value();
+		if (ratioY >= 1.14)
+		{
+			zy++;
+			m_touchLastDistY = distY;
+		}
+		else if (ratioY <= 0.86)
+		{
+			zy--;
+			m_touchLastDistY = distY;
+		}
+		zy = qBound(0, zy, m_zoomingYModel.size() - 1);
+		if (zy != m_zoomingYModel.value())
+		{
+			m_zoomingYModel.setValue(zy);
+		}
+	}
+}
+
+void PianoRoll::endTwoFingerTouch()
+{
+	m_twoFingerPanning = false;
+}
+
 bool PianoRoll::event(QEvent* e)
 {
-	switch (e->type())
+	if ((e->type() == QEvent::TouchEnd || e->type() == QEvent::TouchCancel) && m_touchLongPressTimer)
 	{
-	case QEvent::TouchBegin:
-	case QEvent::TouchUpdate:
-	{
-		auto* te = static_cast<QTouchEvent*>(e);
-#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
-		const auto& pts = te->points();
-#else
-		const auto& pts = te->touchPoints();
-#endif
-		if (pts.size() >= 2)
-		{
-			if (m_touchLongPressTimer)
-			{
-				m_touchLongPressTimer->stop();
-			}
-#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
-			const QPointF p0 = pts.at(0).position();
-			const QPointF p1 = pts.at(1).position();
-#else
-			const QPointF p0 = pts.at(0).pos();
-			const QPointF p1 = pts.at(1).pos();
-#endif
-			const QPointF mid = (p0 + p1) * 0.5;
-			const qreal distX = std::abs(p0.x() - p1.x());
-			const qreal distY = std::abs(p0.y() - p1.y());
-
-			if (!m_twoFingerPanning)
-			{
-				m_twoFingerPanning = true;
-				m_touchLastMidpoint = mid;
-				m_touchLastDistX = distX;
-				m_touchLastDistY = distY;
-				m_touchVertAccum = 0.0;
-			}
-			else
-			{
-				const qreal dx = mid.x() - m_touchLastMidpoint.x();
-				const qreal dy = mid.y() - m_touchLastMidpoint.y();
-				m_touchLastMidpoint.setY(mid.y());
-
-				if (m_ppb > 0)
-				{
-					const int tickDelta = qRound(dx * TimePos::ticksPerBar() / m_ppb);
-					if (tickDelta != 0)
-					{
-						m_touchLastMidpoint.setX(mid.x());
-						m_leftRightScroll->setValue(m_leftRightScroll->value() - tickDelta);
-					}
-				}
-
-				const int keyStep = std::max(1, m_keyLineHeight);
-				m_touchVertAccum += dy;
-				if (std::abs(m_touchVertAccum) >= keyStep)
-				{
-					const int rows = static_cast<int>(m_touchVertAccum / keyStep);
-					m_touchVertAccum -= rows * keyStep;
-					m_topBottomScroll->setValue(m_topBottomScroll->value() - rows);
-				}
-
-				const qreal ratioX = (m_touchLastDistX > 16.0 && distX > 16.0) ? (distX / m_touchLastDistX) : 1.0;
-				const qreal ratioY = (m_touchLastDistY > 16.0 && distY > 16.0) ? (distY / m_touchLastDistY) : 1.0;
-				const qreal changeX = std::abs(ratioX - 1.0);
-				const qreal changeY = std::abs(ratioY - 1.0);
-
-				if (changeY > changeX && changeY >= 0.14)
-				{
-					int zy = m_zoomingYModel.value();
-					if (ratioY >= 1.14)
-					{
-						zy++;
-						m_touchLastDistY = distY;
-					}
-					else if (ratioY <= 0.86)
-					{
-						zy--;
-						m_touchLastDistY = distY;
-					}
-					zy = qBound(0, zy, m_zoomingYModel.size() - 1);
-					if (zy != m_zoomingYModel.value())
-					{
-						m_zoomingYModel.setValue(zy);
-					}
-				}
-				else if (changeX >= 0.12)
-				{
-					int zx = m_zoomingModel.value();
-					if (ratioX >= 1.12)
-					{
-						zx++;
-						m_touchLastDistX = distX;
-					}
-					else if (ratioX <= 0.89)
-					{
-						zx--;
-						m_touchLastDistX = distX;
-					}
-					zx = qBound(0, zx, m_zoomingModel.size() - 1);
-					if (zx != m_zoomingModel.value())
-					{
-						const int x = (static_cast<int>(mid.x()) - m_whiteKeyWidth) * TimePos::ticksPerBar();
-						const int ticks = x / m_ppb;
-						const int newTicks = x / static_cast<int>(DEFAULT_PR_PPB * m_zoomLevels[zx]);
-						m_leftRightScroll->setValue(m_leftRightScroll->value() + ticks - newTicks);
-						m_zoomingModel.setValue(zx);
-					}
-				}
-			}
-			te->accept();
-			return true;
-		}
-		break;
-	}
-	case QEvent::TouchEnd:
-	case QEvent::TouchCancel:
-		if (m_touchLongPressTimer)
-		{
-			m_touchLongPressTimer->stop();
-		}
-		if (m_twoFingerPanning)
-		{
-			m_twoFingerPanning = false;
-			e->accept();
-			return true;
-		}
-		break;
-	default:
-		break;
+		m_touchLongPressTimer->stop();
 	}
 	return QWidget::event(e);
 }

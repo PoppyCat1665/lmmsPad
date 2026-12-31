@@ -29,6 +29,10 @@
 #include <QLineEdit>
 #include <QPushButton>
 #include <QScrollArea>
+#if defined(__EMSCRIPTEN__) || defined(LMMS_TOUCH_UI)
+#include <QScrollBar>
+#include "AutomatableModel.h"
+#endif
 #include <QStyle>
 #include <QKeyEvent>
 #include <QStackedLayout>
@@ -180,7 +184,66 @@ MixerView::MixerView(Mixer* mixer) :
 
 	// we want to receive dataChanged-signals in order to update
 	setModel(mixer);
+
+#if defined(__EMSCRIPTEN__) || defined(LMMS_TOUCH_UI)
+	setAttribute(Qt::WA_AcceptTouchEvents, true);
+#endif
 }
+
+#if defined(__EMSCRIPTEN__) || defined(LMMS_TOUCH_UI)
+void MixerView::recordTouchModelPress(AutomatableModel* model)
+{
+	m_touchModel = model;
+	if (model)
+	{
+		m_touchSavedValue = model->value();
+		m_touchCanRollback = true;
+	}
+	else
+	{
+		m_touchCanRollback = false;
+	}
+}
+
+void MixerView::beginTwoFingerTouch(const QPointF& p0, const QPointF& p1, bool allowRollback)
+{
+	if (allowRollback && m_touchCanRollback && m_touchModel)
+	{
+		m_touchModel->setValue(m_touchSavedValue);
+	}
+	m_touchModel = nullptr;
+	m_touchCanRollback = false;
+
+	m_twoFingerPanning = true;
+	m_touchLastMidpoint = (p0 + p1) * 0.5;
+	m_touchHorizAccum = 0.0;
+}
+
+void MixerView::updateTwoFingerTouch(const QPointF& p0, const QPointF& p1)
+{
+	if (!m_twoFingerPanning || !channelArea) { return; }
+
+	const QPointF mid = (p0 + p1) * 0.5;
+	const qreal dx = mid.x() - m_touchLastMidpoint.x();
+	m_touchLastMidpoint = mid;
+
+	if (auto* hbar = channelArea->horizontalScrollBar())
+	{
+		m_touchHorizAccum += dx;
+		const int step = static_cast<int>(m_touchHorizAccum);
+		if (step != 0)
+		{
+			m_touchHorizAccum -= step;
+			hbar->setValue(hbar->value() - step);
+		}
+	}
+}
+
+void MixerView::endTwoFingerTouch()
+{
+	m_twoFingerPanning = false;
+}
+#endif
 
 
 

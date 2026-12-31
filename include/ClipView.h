@@ -118,6 +118,9 @@ public:
 	void copy( QVector<ClipView *> clipvs );
 	void cut( QVector<ClipView *> clipvs );
 	void paste();
+#if defined(__EMSCRIPTEN__) || defined(LMMS_TOUCH_UI)
+	void cancelTouchInteraction();
+#endif
 	// remove and toggleMute are static because they don't depend
 	// being called from a particular Clip view, but can be called anywhere as long
 	// as a valid Clip view list is given, while copy/cut require an instance for

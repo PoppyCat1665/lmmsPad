@@ -45,6 +45,9 @@
 #include "PianoRoll.h"
 #include "RenameDialog.h"
 #include "SongEditor.h"
+#if defined(__EMSCRIPTEN__) || defined(LMMS_TOUCH_UI)
+#include "PatternEditor.h"
+#endif
 #include "TrackContainerView.h"
 #include "TrackView.h"
 
@@ -450,6 +453,16 @@ void MidiClipView::mousePressEvent( QMouseEvent * _me )
 		}
 
 		Note * n = m_clip->noteAtStep( step );
+
+#if defined(__EMSCRIPTEN__) || defined(LMMS_TOUCH_UI)
+		if (fixedClips())
+		{
+			if (auto* pe = getGUI()->patternEditor(); pe && pe->m_editor)
+			{
+				pe->m_editor->recordTouchStepToggle(m_clip, step, n != nullptr, n ? *n : Note());
+			}
+		}
+#endif
 
 		if( n == nullptr )
 		{

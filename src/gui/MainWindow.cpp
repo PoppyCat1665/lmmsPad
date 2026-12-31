@@ -122,6 +122,7 @@ MainWindow::MainWindow() :
 		"#compactTopBar { background-color: #11161d; border-bottom: 1px solid #26303d; }"
 		"#compactTopBar QPushButton, #compactTopBar QToolButton {"
 		"  background-color: #1b222c; color: #dbe4ee; border: 1px solid #2c3746;"
+		"  border-radius: 6px; padding: 3px 8px; font-size: 12px; font-weight: 6: 1px solid #2c3746;"
 		"  border-radius: 6px; padding: 3px 8px; font-size: 12px; font-weight: 600; min-height: 24px;"
 		"}"
 		"#compactTopBar QPushButton:hover, #compactTopBar QToolButton:hover { background-color: #242e3b; }"
@@ -437,10 +438,22 @@ MainWindow::MainWindow() :
 	maximized = isMaximized();
 	new QShortcut(QKeySequence(Qt::Key_F11), this, SLOT(toggleFullscreen()));
 
+#if defined(__EMSCRIPTEN__) || defined(LMMS_TOUCH_UI)
+	qApp->installEventFilter(this);
+#else
 	if (ConfigManager::inst()->value("tooltips", "disabled").toInt())
 	{
 		qApp->installEventFilter(this);
 	}
+#endif
+
+#ifdef __EMSCRIPTEN__
+	connect(qApp, &QApplication::focusChanged, this, [](QWidget*, QWidget* now) {
+		auto* le = qobject_cast<QLineEdit*>(now);
+		const bool allow = (le != nullptr && !le->isReadOnly() && le->isEnabled());
+		wasmBridgeSetTextInputActive(allow);
+	});
+#endif
 
 	installEventFilter(this);
 }
@@ -640,9 +653,11 @@ void MainWindow::finalize()
 	rootMenu->addMenu(help_menu);
 	menuBtn->setMenu(rootMenu);
 	menuBtn->setFixedSize(32, 30);
+	menuBtn->setFocusPolicy(Qt::NoFocus);
 
 	m_browserDrawerBtn = new QPushButton(tr("Browser"), m_toolBar);
 	m_browserDrawerBtn->setCheckable(true);
+	m_browserDrawerBtn->setFocusPolicy(Qt::NoFocus);
 	m_browserDrawerBtn->setToolTip(tr("Show/hide asset browser"));
 	connect(m_browserDrawerBtn, &QPushButton::clicked, this, [this]() {
 		toggleSlideOverDrawer(DrawerPage::Assets);
@@ -650,6 +665,7 @@ void MainWindow::finalize()
 
 	m_rackDrawerBtn = new QPushButton(tr("Rack"), m_toolBar);
 	m_rackDrawerBtn->setCheckable(true);
+	m_rackDrawerBtn->setFocusPolicy(Qt::NoFocus);
 	m_rackDrawerBtn->setToolTip(tr("Show/hide controller rack"));
 	connect(m_rackDrawerBtn, &QPushButton::clicked, this, [this]() {
 		toggleSlideOverDrawer(DrawerPage::ControllerRack);
@@ -658,6 +674,7 @@ void MainWindow::finalize()
 	auto makeTabBtn = [this](const QString& label, const QString& tip, WorkspaceTab tab) {
 		auto* btn = new QPushButton(label, m_toolBar);
 		btn->setCheckable(true);
+		btn->setFocusPolicy(Qt::NoFocus);
 		btn->setToolTip(tip);
 		connect(btn, &QPushButton::clicked, this, [this, tab]() {
 			activateWorkspaceTab(tab);
@@ -672,11 +689,13 @@ void MainWindow::finalize()
 
 	m_compactPlayBtn = new QPushButton(QStringLiteral("\u25B6"), m_toolBar);
 	m_compactPlayBtn->setObjectName("playBtn");
+	m_compactPlayBtn->setFocusPolicy(Qt::NoFocus);
 	m_compactPlayBtn->setFixedSize(34, 30);
 	m_compactPlayBtn->setToolTip(tr("Play / Pause"));
 	connect(m_compactPlayBtn, &QPushButton::clicked, this, &MainWindow::onCompactPlayClicked);
 
 	m_compactStopBtn = new QPushButton(QStringLiteral("\u25A0"), m_toolBar);
+	m_compactStopBtn->setFocusPolicy(Qt::NoFocus);
 	m_compactStopBtn->setFixedSize(30, 30);
 	m_compactStopBtn->setToolTip(tr("Stop"));
 	connect(m_compactStopBtn, &QPushButton::clicked, this, &MainWindow::onCompactStopClicked);
@@ -684,6 +703,7 @@ void MainWindow::finalize()
 	m_compactRecSnapBtn = new QPushButton(QStringLiteral("\u25CF Rec+Snap"), m_toolBar);
 	m_compactRecSnapBtn->setObjectName("recSnapBtn");
 	m_compactRecSnapBtn->setCheckable(true);
+	m_compactRecSnapBtn->setFocusPolicy(Qt::NoFocus);
 	m_compactRecSnapBtn->setToolTip(tr("Live quantized overdub recording"));
 	connect(m_compactRecSnapBtn, &QPushButton::toggled, this, &MainWindow::onCompactRecSnapToggled);
 
@@ -694,6 +714,7 @@ void MainWindow::finalize()
 	m_compactSnapCombo->addItem("1/32", 32);
 	m_compactSnapCombo->setCurrentIndex(2); // 1/16 default
 	m_compactSnapCombo->setFixedWidth(58);
+	m_compactSnapCombo->setFocusPolicy(Qt::NoFocus);
 	m_compactSnapCombo->setToolTip(tr("Record auto-snap grid"));
 	connect(m_compactSnapCombo, qOverload<int>(&QComboBox::currentIndexChanged),
 		this, &MainWindow::onCompactSnapChanged);
@@ -705,41 +726,46 @@ void MainWindow::finalize()
 		m_toolBar);
 	m_metronomeToggle->setCheckable(true);
 	m_metronomeToggle->setChecked(Engine::getSong()->metronome().active());
+	m_metronomeToggle->setFocusPolicy(Qt::NoFocus);
 	m_metronomeToggle->setFixedSize(30, 30);
 
 	m_compactCountInBtn = new QPushButton(tr("1-Bar"), m_toolBar);
 	m_compactCountInBtn->setCheckable(true);
+	m_compactCountInBtn->setFocusPolicy(Qt::NoFocus);
 	m_compactCountInBtn->setToolTip(tr("Toggle 1-bar count-in before recording"));
 	connect(m_compactCountInBtn, &QPushButton::toggled, this, &MainWindow::onCompactCountInToggled);
 
-	m_compactTempoSpin = new QSpinBox(m_toolBar);
-	m_compactTempoSpin->setRange(10, 999);
-	m_compactTempoSpin->setValue(Engine::getSong()->getTempo());
-	m_compactTempoSpin->setSuffix(tr(" BPM"));
-	m_compactTempoSpin->setFixedHeight(30);
-	m_compactTempoSpin->setToolTip(tr("Tempo (BPM)"));
-	connect(m_compactTempoSpin, qOverload<int>(&QSpinBox::valueChanged), this, [](int bpm) {
-		Engine::getSong()->tempoModel().setValue(bpm);
+	m_compactTempoBtn = new QPushButton(tr("%1 BPM").arg(Engine::getSong()->getTempo()), m_toolBar);
+	m_compactTempoBtn->setObjectName("tempoBtn");
+	m_compactTempoBtn->setFocusPolicy(Qt::NoFocus);
+	m_compactTempoBtn->setFixedHeight(30);
+	m_compactTempoBtn->setMinimumWidth(74);
+	m_compactTempoBtn->setToolTip(tr("Tempo (BPM)"));
+	connect(m_compactTempoBtn, &QPushButton::clicked, this, []() {
+		wasmBridgeOpenTempoPopover(static_cast<int>(Engine::getSong()->getTempo()));
 	});
 	connect(&Engine::getSong()->tempoModel(), &IntModel::dataChanged, this, [this]() {
-		if (m_compactTempoSpin)
+		if (m_compactTempoBtn)
 		{
-			const QSignalBlocker blocker(m_compactTempoSpin);
-			m_compactTempoSpin->setValue(Engine::getSong()->getTempo());
+			m_compactTempoBtn->setText(tr("%1 BPM").arg(Engine::getSong()->getTempo()));
 		}
+		wasmBridgeNotifyState();
 	});
 
 	m_compactKeysBtn = new QPushButton(tr("Keys"), m_toolBar);
+	m_compactKeysBtn->setFocusPolicy(Qt::NoFocus);
 	m_compactKeysBtn->setToolTip(tr("Toggle on-screen touch piano"));
 	connect(m_compactKeysBtn, &QPushButton::clicked, this, []() { wasmBridgeTogglePiano(); });
 
 	m_compactDriveSaveBtn = new QPushButton(tr("Drive \u2191"), m_toolBar);
 	m_compactDriveSaveBtn->setObjectName("driveSaveBtn");
+	m_compactDriveSaveBtn->setFocusPolicy(Qt::NoFocus);
 	m_compactDriveSaveBtn->setToolTip(tr("Save to Google Drive"));
 	connect(m_compactDriveSaveBtn, &QPushButton::clicked, this, []() { wasmBridgeTriggerDriveSave(); });
 
 	m_compactDriveOpenBtn = new QPushButton(tr("Drive \u2193"), m_toolBar);
 	m_compactDriveOpenBtn->setObjectName("driveOpenBtn");
+	m_compactDriveOpenBtn->setFocusPolicy(Qt::NoFocus);
 	m_compactDriveOpenBtn->setToolTip(tr("Open from Google Drive"));
 	connect(m_compactDriveOpenBtn, &QPushButton::clicked, this, []() { wasmBridgeTriggerDriveOpen(); });
 
@@ -759,7 +785,7 @@ void MainWindow::finalize()
 	topLayout->addWidget(m_compactSnapCombo);
 	topLayout->addWidget(m_metronomeToggle);
 	topLayout->addWidget(m_compactCountInBtn);
-	topLayout->addWidget(m_compactTempoSpin);
+	topLayout->addWidget(m_compactTempoBtn);
 	topLayout->addStretch(1);
 	topLayout->addWidget(m_compactKeysBtn);
 	topLayout->addWidget(m_compactDriveSaveBtn);
@@ -1799,6 +1825,68 @@ bool MainWindow::eventFilter(QObject* watched, QEvent* event)
 	{
 		layoutSlideOverDrawer();
 	}
+
+	// Suppress all synthesized/stray mouse events during 2-finger pan/zoom and
+	// while transitioning 2 -> 1 fingers until all fingers lift.
+	if (m_suppressTouchMouseUntilAllUp)
+	{
+		switch (event->type())
+		{
+		case QEvent::MouseButtonPress:
+		case QEvent::MouseMove:
+		case QEvent::MouseButtonRelease:
+		case QEvent::MouseButtonDblClick:
+			return true;
+		default:
+			break;
+		}
+	}
+	else if (event->type() == QEvent::MouseButtonPress)
+	{
+		// Snapshot MixerView fader/knob value so a 2nd finger within 160ms rolls it back cleanly.
+		if (auto* w = qobject_cast<QWidget*>(watched))
+		{
+			if (auto* gui = getGUI())
+			{
+				if (auto* mv = gui->mixerView(); mv && mv->isVisible() && (w == mv || mv->isAncestorOf(w)))
+				{
+					QWidget* cur = w;
+					while (cur && cur != mv)
+					{
+						if (auto* amv = dynamic_cast<AutomatableModelView*>(cur))
+						{
+							if (auto* model = amv->modelUntyped())
+							{
+								mv->recordTouchModelPress(model);
+							}
+							break;
+						}
+						cur = cur->parentWidget();
+					}
+				}
+			}
+		}
+	}
+
+	// Intercept raw QTouchEvents at QWindow level so 2-finger pan+zoom works
+	// everywhere — even when fingers land on child clips, tracks, faders, or knobs.
+	if (watched && watched->isWindowType())
+	{
+		switch (event->type())
+		{
+		case QEvent::TouchBegin:
+		case QEvent::TouchUpdate:
+		case QEvent::TouchEnd:
+		case QEvent::TouchCancel:
+			if (handleGlobalTouchEvent(static_cast<QTouchEvent*>(event)))
+			{
+				return true;
+			}
+			break;
+		default:
+			break;
+		}
+	}
 #endif
 
 	const auto isWinDeactivate = [](QEvent* event) -> bool
@@ -1829,14 +1917,244 @@ bool MainWindow::eventFilter(QObject* watched, QEvent* event)
 		return QObject::eventFilter(watched, event);
 	}
 
-	// Block tooltips globally (install event filter on QApplication instance)
-	if (event->type() == QEvent::ToolTip) { return true; }
+	// Block tooltips globally when disabled in config
+	if (event->type() == QEvent::ToolTip && ConfigManager::inst()->value("tooltips", "disabled").toInt())
+	{
+		return true;
+	}
 
 	return QObject::eventFilter(watched, event);
 }
 
 
 #if defined(__EMSCRIPTEN__) || defined(LMMS_TOUCH_UI)
+void MainWindow::resolveTouchTargetAt(const QPoint& globalPos, TouchTargetKind& outKind, QWidget*& outWidget)
+{
+	outKind = TouchTargetKind::None;
+	outWidget = nullptr;
+
+	QWidget* hit = QApplication::widgetAt(globalPos);
+	if (!hit) { return; }
+
+	// Ignore gestures that start over toolbar, slide-over drawer, or menus.
+	for (QWidget* cur = hit; cur != nullptr; cur = cur->parentWidget())
+	{
+		if (cur == m_drawerPanel || cur == m_drawerScrim || cur == m_toolBar || qobject_cast<QMenu*>(cur))
+		{
+			return;
+		}
+	}
+
+	auto* gui = getGUI();
+	if (!gui) { return; }
+
+	auto checkTarget = [&](QWidget* candidate, TouchTargetKind kind) -> bool {
+		if (candidate && candidate->isVisible() && (hit == candidate || candidate->isAncestorOf(hit)))
+		{
+			outKind = kind;
+			outWidget = candidate;
+			return true;
+		}
+		return false;
+	};
+
+	if (auto* prw = gui->pianoRoll(); prw && checkTarget(prw->currentEditor(), TouchTargetKind::PianoRoll)) { return; }
+	if (auto* sew = gui->songEditor(); sew && checkTarget(sew->m_editor, TouchTargetKind::SongEditor)) { return; }
+	if (auto* pew = gui->patternEditor(); pew && checkTarget(pew->m_editor, TouchTargetKind::PatternEditor)) { return; }
+	if (auto* aew = gui->automationEditor(); aew && checkTarget(aew->m_editor, TouchTargetKind::AutomationEditor)) { return; }
+	if (auto* mv = gui->mixerView(); mv && checkTarget(mv, TouchTargetKind::MixerView)) { return; }
+}
+
+void MainWindow::dispatchEndTwoFingerTouch()
+{
+	if (!m_touchTargetWidget)
+	{
+		m_touchTargetKind = TouchTargetKind::None;
+		return;
+	}
+	switch (m_touchTargetKind)
+	{
+	case TouchTargetKind::PianoRoll:
+		static_cast<PianoRoll*>(m_touchTargetWidget.data())->endTwoFingerTouch();
+		break;
+	case TouchTargetKind::SongEditor:
+		static_cast<SongEditor*>(m_touchTargetWidget.data())->endTwoFingerTouch();
+		break;
+	case TouchTargetKind::PatternEditor:
+		static_cast<PatternEditor*>(m_touchTargetWidget.data())->endTwoFingerTouch();
+		break;
+	case TouchTargetKind::AutomationEditor:
+		static_cast<AutomationEditor*>(m_touchTargetWidget.data())->endTwoFingerTouch();
+		break;
+	case TouchTargetKind::MixerView:
+		static_cast<MixerView*>(m_touchTargetWidget.data())->endTwoFingerTouch();
+		break;
+	default:
+		break;
+	}
+}
+
+bool MainWindow::handleGlobalTouchEvent(QTouchEvent* te)
+{
+	if (!te) { return false; }
+
+	QList<QPointF> activePts;
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+	for (const auto& pt : te->points())
+	{
+		if (pt.state() != QEventPoint::Released)
+		{
+			activePts.push_back(pt.globalPosition());
+		}
+	}
+#else
+	for (const auto& pt : te->touchPoints())
+	{
+		if (pt.state() != Qt::TouchPointReleased)
+		{
+			activePts.push_back(pt.screenPos());
+		}
+	}
+#endif
+
+	const qint64 nowMs = QDateTime::currentMSecsSinceEpoch();
+	const auto type = te->type();
+
+	if (type == QEvent::TouchBegin && activePts.size() == 1)
+	{
+		m_suppressTouchMouseUntilAllUp = false;
+		m_twoFingerActive = false;
+		m_touchTargetKind = TouchTargetKind::None;
+		m_touchTargetWidget = nullptr;
+		m_touchSingleDownMs = nowMs;
+		return false;
+	}
+
+	if ((type == QEvent::TouchBegin || type == QEvent::TouchUpdate) && activePts.size() >= 2)
+	{
+		const QPointF p0Global = activePts.at(0);
+		const QPointF p1Global = activePts.at(1);
+		const QPointF midGlobal = (p0Global + p1Global) * 0.5;
+
+		if (!m_twoFingerActive)
+		{
+			TouchTargetKind kind = TouchTargetKind::None;
+			QWidget* target = nullptr;
+			resolveTouchTargetAt(midGlobal.toPoint(), kind, target);
+			if (!target)
+			{
+				resolveTouchTargetAt(p0Global.toPoint(), kind, target);
+			}
+			if (!target)
+			{
+				return false;
+			}
+
+			m_touchTargetKind = kind;
+			m_touchTargetWidget = target;
+			m_twoFingerActive = true;
+			m_suppressTouchMouseUntilAllUp = true;
+
+			if (QWidget* grabber = QWidget::mouseGrabber())
+			{
+				grabber->releaseMouse();
+			}
+
+			const bool allowRollback = (m_touchSingleDownMs > 0) && ((nowMs - m_touchSingleDownMs) <= 160);
+			const QPointF p0Local = target->mapFromGlobal(p0Global);
+			const QPointF p1Local = target->mapFromGlobal(p1Global);
+
+			switch (m_touchTargetKind)
+			{
+			case TouchTargetKind::PianoRoll:
+				static_cast<PianoRoll*>(target)->beginTwoFingerTouch(p0Local, p1Local, allowRollback);
+				break;
+			case TouchTargetKind::SongEditor:
+				static_cast<SongEditor*>(target)->beginTwoFingerTouch(p0Local, p1Local, allowRollback);
+				break;
+			case TouchTargetKind::PatternEditor:
+				static_cast<PatternEditor*>(target)->beginTwoFingerTouch(p0Local, p1Local, allowRollback);
+				break;
+			case TouchTargetKind::AutomationEditor:
+				static_cast<AutomationEditor*>(target)->beginTwoFingerTouch(p0Local, p1Local, allowRollback);
+				break;
+			case TouchTargetKind::MixerView:
+				static_cast<MixerView*>(target)->beginTwoFingerTouch(p0Local, p1Local, allowRollback);
+				break;
+			default:
+				break;
+			}
+			te->accept();
+			return true;
+		}
+
+		if (m_touchTargetWidget)
+		{
+			const QPointF p0Local = m_touchTargetWidget->mapFromGlobal(p0Global);
+			const QPointF p1Local = m_touchTargetWidget->mapFromGlobal(p1Global);
+			switch (m_touchTargetKind)
+			{
+			case TouchTargetKind::PianoRoll:
+				static_cast<PianoRoll*>(m_touchTargetWidget.data())->updateTwoFingerTouch(p0Local, p1Local);
+				break;
+			case TouchTargetKind::SongEditor:
+				static_cast<SongEditor*>(m_touchTargetWidget.data())->updateTwoFingerTouch(p0Local, p1Local);
+				break;
+			case TouchTargetKind::PatternEditor:
+				static_cast<PatternEditor*>(m_touchTargetWidget.data())->updateTwoFingerTouch(p0Local, p1Local);
+				break;
+			case TouchTargetKind::AutomationEditor:
+				static_cast<AutomationEditor*>(m_touchTargetWidget.data())->updateTwoFingerTouch(p0Local, p1Local);
+				break;
+			case TouchTargetKind::MixerView:
+				static_cast<MixerView*>(m_touchTargetWidget.data())->updateTwoFingerTouch(p0Local, p1Local);
+				break;
+			default:
+				break;
+			}
+			te->accept();
+			return true;
+		}
+		return false;
+	}
+
+	if (type == QEvent::TouchUpdate && activePts.size() == 1 && m_suppressTouchMouseUntilAllUp)
+	{
+		if (m_twoFingerActive)
+		{
+			dispatchEndTwoFingerTouch();
+			m_twoFingerActive = false;
+		}
+		te->accept();
+		return true;
+	}
+
+	if (type == QEvent::TouchEnd || type == QEvent::TouchCancel || activePts.isEmpty())
+	{
+		if (m_twoFingerActive)
+		{
+			dispatchEndTwoFingerTouch();
+			m_twoFingerActive = false;
+		}
+		m_touchTargetKind = TouchTargetKind::None;
+		m_touchTargetWidget = nullptr;
+
+		if (m_suppressTouchMouseUntilAllUp)
+		{
+			// Let Qt's internal synthesized mouse state reset while our mouse filter swallows cleanup events.
+			te->ignore();
+			QTimer::singleShot(0, this, [this]() {
+				if (!m_twoFingerActive)
+				{
+					m_suppressTouchMouseUntilAllUp = false;
+				}
+			});
+		}
+		return false;
+	}
+
+	return false;
+}
 void MainWindow::resizeEvent(QResizeEvent* event)
 {
 	QMainWindow::resizeEvent(event);
@@ -2022,10 +2340,9 @@ void MainWindow::syncCompactToolbarState()
 		m_compactCountInBtn->setChecked(prw->isCountInEnabled());
 	}
 
-	if (m_compactTempoSpin)
+	if (m_compactTempoBtn)
 	{
-		const QSignalBlocker blocker(m_compactTempoSpin);
-		m_compactTempoSpin->setValue(song->getTempo());
+		m_compactTempoBtn->setText(tr("%1 BPM").arg(song->getTempo()));
 	}
 }
 

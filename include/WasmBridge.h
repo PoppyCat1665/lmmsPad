@@ -16,6 +16,8 @@ void wasmBridgeTogglePiano();
 void wasmBridgeTriggerDriveSave();
 void wasmBridgeTriggerDriveOpen();
 void wasmBridgeClearActiveNotes();
+void wasmBridgeOpenTempoPopover(int bpm);
+void wasmBridgeSetTextInputActive(bool active);
 #else
 inline void wasmBridgeSetReady(bool) {}
 inline bool wasmBridgeIsReady() { return false; }
@@ -24,6 +26,8 @@ inline void wasmBridgeTogglePiano() {}
 inline void wasmBridgeTriggerDriveSave() {}
 inline void wasmBridgeTriggerDriveOpen() {}
 inline void wasmBridgeClearActiveNotes() {}
+inline void wasmBridgeOpenTempoPopover(int) {}
+inline void wasmBridgeSetTextInputActive(bool) {}
 #endif
 
 } // namespace lmms::gui

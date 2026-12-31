@@ -502,6 +502,12 @@ void AutomationEditor::mousePressEvent( QMouseEvent* mouseEvent )
 
 		timeMap::iterator clickedNode = getNodeAt(pos.x(), pos.y(), editingOutValue);
 
+#if defined(__EMSCRIPTEN__) || defined(LMMS_TOUCH_UI)
+		m_touchRollbackClip = m_clip;
+		m_touchSavedTimeMap = m_clip->getTimeMap();
+		m_touchCanRollback = true;
+#endif
+
 		switch (m_editMode)
 		{
 			case EditMode::Draw:
@@ -555,6 +561,9 @@ void AutomationEditor::mousePressEvent( QMouseEvent* mouseEvent )
 						// Set move-cursor
 						QCursor c(Qt::SizeAllCursor);
 						QApplication::setOverrideCursor(c);
+#if defined(__EMSCRIPTEN__) || defined(LMMS_TOUCH_UI)
+						m_touchHasOverrideCursor = true;
+#endif
 
 						// Update the last clicked position so it can be used if we draw a line later
 						m_drawLastTick = posTicks;
@@ -773,6 +782,9 @@ void AutomationEditor::mouseReleaseEvent(QMouseEvent * mouseEvent )
 		}
 
 		QApplication::restoreOverrideCursor();
+#if defined(__EMSCRIPTEN__) || defined(LMMS_TOUCH_UI)
+		m_touchHasOverrideCursor = false;
+#endif
 	}
 
 	m_action = Action::None;
@@ -1740,132 +1752,158 @@ bool AutomationEditor::event(QEvent* e)
 		}
 		break;
 	}
-	case QEvent::TouchBegin:
-	case QEvent::TouchUpdate:
-	{
-		auto* te = static_cast<QTouchEvent*>(e);
-#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
-		const auto& pts = te->points();
-#else
-		const auto& pts = te->touchPoints();
-#endif
-		if (pts.size() >= 2)
-		{
-			if (m_touchLongPressTimer)
-			{
-				m_touchLongPressTimer->stop();
-			}
-#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
-			const QPointF p0 = pts.at(0).position();
-			const QPointF p1 = pts.at(1).position();
-#else
-			const QPointF p0 = pts.at(0).pos();
-			const QPointF p1 = pts.at(1).pos();
-#endif
-			const QPointF mid = (p0 + p1) * 0.5;
-			const qreal distX = std::abs(p0.x() - p1.x());
-			const qreal distY = std::abs(p0.y() - p1.y());
-
-			if (!m_twoFingerPanning)
-			{
-				m_twoFingerPanning = true;
-				m_touchLastMidpoint = mid;
-				m_touchLastDistX = distX;
-				m_touchLastDistY = distY;
-			}
-			else
-			{
-				const qreal dx = mid.x() - m_touchLastMidpoint.x();
-				const qreal dy = mid.y() - m_touchLastMidpoint.y();
-
-				if (m_ppb > 0)
-				{
-					const int tickDelta = qRound(dx * TimePos::ticksPerBar() / m_ppb);
-					if (tickDelta != 0)
-					{
-						m_touchLastMidpoint.setX(mid.x());
-						m_leftRightScroll->setValue(m_leftRightScroll->value() - tickDelta);
-					}
-				}
-
-				const int yStep = qRound(dy);
-				if (yStep != 0)
-				{
-					m_touchLastMidpoint.setY(mid.y());
-					m_topBottomScroll->setValue(m_topBottomScroll->value() - yStep);
-				}
-
-				const qreal ratioX = (m_touchLastDistX > 16.0 && distX > 16.0) ? (distX / m_touchLastDistX) : 1.0;
-				const qreal ratioY = (m_touchLastDistY > 16.0 && distY > 16.0) ? (distY / m_touchLastDistY) : 1.0;
-				const qreal changeX = std::abs(ratioX - 1.0);
-				const qreal changeY = std::abs(ratioY - 1.0);
-
-				if (changeY > changeX && changeY >= 0.14)
-				{
-					int zy = m_zoomingYModel.value();
-					if (ratioY >= 1.14)
-					{
-						zy++;
-						m_touchLastDistY = distY;
-					}
-					else if (ratioY <= 0.86)
-					{
-						zy--;
-						m_touchLastDistY = distY;
-					}
-					zy = qBound(0, zy, m_zoomingYModel.size() - 1);
-					if (zy != m_zoomingYModel.value())
-					{
-						m_zoomingYModel.setValue(zy);
-					}
-				}
-				else if (changeX >= 0.12)
-				{
-					int zx = m_zoomingXModel.value();
-					if (ratioX >= 1.12)
-					{
-						zx++;
-						m_touchLastDistX = distX;
-					}
-					else if (ratioX <= 0.89)
-					{
-						zx--;
-						m_touchLastDistX = distX;
-					}
-					zx = qBound(0, zx, m_zoomingXModel.size() - 1);
-					if (zx != m_zoomingXModel.value())
-					{
-						const int mouseX = (static_cast<int>(mid.x()) - VALUES_WIDTH) * TimePos::ticksPerBar();
-						const int ticks = mouseX / m_ppb;
-						const int newTicks = mouseX / static_cast<int>(DEFAULT_PPB * m_zoomXLevels[zx]);
-						m_leftRightScroll->setValue(m_leftRightScroll->value() + ticks - newTicks);
-						m_zoomingXModel.setValue(zx);
-					}
-				}
-			}
-			te->accept();
-			return true;
-		}
-		m_twoFingerPanning = false;
-		break;
-	}
 	case QEvent::TouchEnd:
 	case QEvent::TouchCancel:
 		if (m_touchLongPressTimer)
 		{
 			m_touchLongPressTimer->stop();
 		}
-		if (m_twoFingerPanning)
-		{
-			m_twoFingerPanning = false;
-			e->accept();
-			return true;
-		}
 		break;
 	default:
 		break;
 	}
 	return QWidget::event(e);
+}
+
+void AutomationEditor::beginTwoFingerTouch(const QPointF& p0, const QPointF& p1, bool allowRollback)
+{
+	if (m_touchLongPressTimer)
+	{
+		m_touchLongPressTimer->stop();
+	}
+	if (m_holdEraseActive)
+	{
+		m_editMode = m_preHoldEditMode;
+		m_holdEraseActive = false;
+	}
+	m_touchLongPressFired = false;
+
+	if (m_action == Action::MoveValue && validClip())
+	{
+		m_clip->applyDragValue();
+	}
+	if (m_touchHasOverrideCursor)
+	{
+		QApplication::restoreOverrideCursor();
+		m_touchHasOverrideCursor = false;
+	}
+	m_action = Action::None;
+	m_mouseDownLeft = false;
+	m_mouseDownRight = false;
+
+	if (allowRollback && m_touchCanRollback && validClip() && m_clip == m_touchRollbackClip)
+	{
+		m_clip->getTimeMap() = m_touchSavedTimeMap;
+		m_clip->generateTangents();
+		emit m_clip->dataChanged();
+	}
+
+	m_touchRollbackClip = nullptr;
+	m_touchSavedTimeMap.clear();
+	m_touchCanRollback = false;
+
+	m_twoFingerPanning = true;
+	m_touchLastMidpoint = (p0 + p1) * 0.5;
+	m_touchLastDistX = std::abs(p0.x() - p1.x());
+	m_touchLastDistY = std::abs(p0.y() - p1.y());
+	m_touchHorizAccum = 0.0;
+	m_touchVertAccum = 0.0;
+	update();
+}
+
+void AutomationEditor::updateTwoFingerTouch(const QPointF& p0, const QPointF& p1)
+{
+	if (!m_twoFingerPanning) { return; }
+
+	const QPointF mid = (p0 + p1) * 0.5;
+	const qreal distX = std::abs(p0.x() - p1.x());
+	const qreal distY = std::abs(p0.y() - p1.y());
+	const qreal dx = mid.x() - m_touchLastMidpoint.x();
+	const qreal dy = mid.y() - m_touchLastMidpoint.y();
+	m_touchLastMidpoint = mid;
+
+	if (m_ppb > 0 && m_leftRightScroll)
+	{
+		m_touchHorizAccum += dx * TimePos::ticksPerBar() / m_ppb;
+		const int tickDelta = static_cast<int>(m_touchHorizAccum);
+		if (tickDelta != 0)
+		{
+			m_touchHorizAccum -= tickDelta;
+			m_leftRightScroll->setValue(m_leftRightScroll->value() - tickDelta);
+		}
+	}
+
+	if (m_topBottomScroll)
+	{
+		m_touchVertAccum += dy;
+		const int yStep = static_cast<int>(m_touchVertAccum);
+		if (yStep != 0)
+		{
+			m_touchVertAccum -= yStep;
+			m_topBottomScroll->setValue(m_topBottomScroll->value() - yStep);
+		}
+	}
+
+	// Independent horizontal pinch-zoom (anchored under midpoint X).
+	if (m_touchLastDistX <= 18.0 && distX > 18.0)
+	{
+		m_touchLastDistX = distX;
+	}
+	else if (m_touchLastDistX > 18.0 && distX > 18.0 && m_ppb > 0)
+	{
+		const qreal ratioX = distX / m_touchLastDistX;
+		int zx = m_zoomingXModel.value();
+		if (ratioX >= 1.12)
+		{
+			zx++;
+			m_touchLastDistX = distX;
+		}
+		else if (ratioX <= 0.89)
+		{
+			zx--;
+			m_touchLastDistX = distX;
+		}
+		zx = qBound(0, zx, m_zoomingXModel.size() - 1);
+		if (zx != m_zoomingXModel.value())
+		{
+			const int mouseX = (static_cast<int>(mid.x()) - VALUES_WIDTH) * TimePos::ticksPerBar();
+			const int ticks = mouseX / m_ppb;
+			const int newTicks = mouseX / static_cast<int>(DEFAULT_PPB * m_zoomXLevels[zx]);
+			m_leftRightScroll->setValue(m_leftRightScroll->value() + ticks - newTicks);
+			m_zoomingXModel.setValue(zx);
+		}
+	}
+
+	// Independent vertical pinch-zoom (no axis lock).
+	if (m_touchLastDistY <= 18.0 && distY > 18.0)
+	{
+		m_touchLastDistY = distY;
+	}
+	else if (m_touchLastDistY > 18.0 && distY > 18.0)
+	{
+		const qreal ratioY = distY / m_touchLastDistY;
+		int zy = m_zoomingYModel.value();
+		if (ratioY >= 1.14)
+		{
+			zy++;
+			m_touchLastDistY = distY;
+		}
+		else if (ratioY <= 0.86)
+		{
+			zy--;
+			m_touchLastDistY = distY;
+		}
+		zy = qBound(0, zy, m_zoomingYModel.size() - 1);
+		if (zy != m_zoomingYModel.value())
+		{
+			m_zoomingYModel.setValue(zy);
+		}
+	}
+}
+
+void AutomationEditor::endTwoFingerTouch()
+{
+	m_twoFingerPanning = false;
 }
 #endif
 

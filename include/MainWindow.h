@@ -30,6 +30,9 @@
 #include <QList>
 #include <QMainWindow>
 #include <QMdiArea>
+#if defined(__EMSCRIPTEN__) || defined(LMMS_TOUCH_UI)
+#include <QPointer>
+#endif
 
 #include "ConfigManager.h"
 
@@ -40,8 +43,8 @@ class QGridLayout;
 class QComboBox;
 class QPushButton;
 class QResizeEvent;
-class QSpinBox;
 class QStackedWidget;
+class QTouchEvent;
 #endif
 
 namespace lmms
@@ -295,7 +298,11 @@ private:
 	bool maximized;
 
 #if defined(__EMSCRIPTEN__) || defined(LMMS_TOUCH_UI)
+	enum class TouchTargetKind { None, PianoRoll, SongEditor, PatternEditor, AutomationEditor, MixerView };
 	void layoutSlideOverDrawer();
+	bool handleGlobalTouchEvent(QTouchEvent* te);
+	void resolveTouchTargetAt(const QPoint& globalPos, TouchTargetKind& outKind, QWidget*& outWidget);
+	void dispatchEndTwoFingerTouch();
 
 	QWidget* m_workspaceHost = nullptr;
 	QWidget* m_hiddenToolbarContainer = nullptr;
@@ -320,13 +327,19 @@ private:
 	QPushButton* m_compactRecSnapBtn = nullptr;
 	QComboBox* m_compactSnapCombo = nullptr;
 	QPushButton* m_compactCountInBtn = nullptr;
-	QSpinBox* m_compactTempoSpin = nullptr;
+	QPushButton* m_compactTempoBtn = nullptr;
 	QPushButton* m_compactKeysBtn = nullptr;
 	QPushButton* m_compactDriveSaveBtn = nullptr;
 	QPushButton* m_compactDriveOpenBtn = nullptr;
 
 	WorkspaceTab m_activeTab = WorkspaceTab::Song;
 	DrawerPage m_activeDrawerPage = DrawerPage::Assets;
+
+	TouchTargetKind m_touchTargetKind = TouchTargetKind::None;
+	QPointer<QWidget> m_touchTargetWidget;
+	bool m_twoFingerActive = false;
+	bool m_suppressTouchMouseUntilAllUp = false;
+	qint64 m_touchSingleDownMs = 0;
 #endif
 
 private slots:

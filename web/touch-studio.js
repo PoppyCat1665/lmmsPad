@@ -933,6 +933,180 @@
     });
   }
 
+  function clampBpm(bpm) {
+    var n = Math.round(Number(bpm) || 140);
+    if (n < 10) return 10;
+    if (n > 999) return 999;
+    return n;
+  }
+
+  function renderTempoPopover() {
+    if (tempoReadoutEl) {
+      var shown = tempoEntryDigits.length > 0 ? tempoEntryDigits : String(state.tempo);
+      tempoReadoutEl.innerHTML = '';
+      tempoReadoutEl.appendChild(document.createTextNode(shown));
+      var unit = document.createElement('span');
+      unit.textContent = 'BPM';
+      tempoReadoutEl.appendChild(unit);
+    }
+    if (tempoEntryHintEl) {
+      if (tempoEntryDigits.length > 0) {
+        var parsed = parseInt(tempoEntryDigits, 10);
+        if (parsed >= 10 && parsed <= 999) {
+          tempoEntryHintEl.textContent = 'Live: ' + parsed + ' BPM';
+        } else {
+          tempoEntryHintEl.textContent = 'Enter 10–999 BPM';
+        }
+      } else {
+        tempoEntryHintEl.textContent = '';
+      }
+    }
+    if (tempoSliderEl) {
+      var sliderVal = Math.max(20, Math.min(300, state.tempo));
+      if (parseInt(tempoSliderEl.value, 10) !== sliderVal) {
+        tempoSliderEl.value = String(sliderVal);
+      }
+    }
+    if (tempoPopoverEl) {
+      var presets = tempoPopoverEl.querySelectorAll('[data-tempo-preset]');
+      presets.forEach(function (btn) {
+        var pv = parseInt(btn.getAttribute('data-tempo-preset'), 10);
+        btn.classList.toggle('active', pv === state.tempo);
+      });
+    }
+  }
+
+  function applyTempo(bpm, clearEntry) {
+    var clamped = clampBpm(bpm);
+    state.tempo = clamped;
+    if (clearEntry) tempoEntryDigits = '';
+    renderTempoPopover();
+    callWasm('lmms_wasm_set_tempo', null, ['number'], [clamped]);
+  }
+
+  function openTempoPopover(bpm) {
+    var startBpm = clampBpm(bpm !== undefined && bpm !== null ? bpm : state.tempo);
+    tempoOpen = true;
+    tempoInitialBpm = startBpm;
+    state.tempo = startBpm;
+    tempoEntryDigits = '';
+    tapTimes = [];
+    renderTempoPopover();
+    if (tempoPopoverEl) {
+      tempoPopoverEl.classList.add('open');
+    }
+  }
+
+  function closeTempoPopover(revert) {
+    if (revert) {
+      applyTempo(tempoInitialBpm, true);
+    }
+    tempoOpen = false;
+    tempoEntryDigits = '';
+    if (tempoPopoverEl) {
+      tempoPopoverEl.classList.remove('open');
+    }
+  }
+
+  if (tempoPopoverEl) {
+    tempoPopoverEl.addEventListener('click', function (e) {
+      if (e.target === tempoPopoverEl) {
+        closeTempoPopover(false);
+      }
+    });
+    tempoPopoverEl.querySelectorAll('[data-tempo-step]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var delta = parseInt(btn.getAttribute('data-tempo-step'), 10) || 0;
+        applyTempo(state.tempo + delta, true);
+      });
+    });
+    tempoPopoverEl.querySelectorAll('[data-tempo-preset]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var val = parseInt(btn.getAttribute('data-tempo-preset'), 10);
+        applyTempo(val, true);
+      });
+    });
+    tempoPopoverEl.querySelectorAll('[data-tempo-digit]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var d = btn.getAttribute('data-tempo-digit');
+        if (tempoEntryDigits.length >= 3) {
+          tempoEntryDigits = d;
+        } else if (tempoEntryDigits === '0') {
+          tempoEntryDigits = d;
+        } else {
+          tempoEntryDigits += d;
+        }
+        var parsed = parseInt(tempoEntryDigits, 10);
+        if (parsed >= 10 && parsed <= 999) {
+          applyTempo(parsed, false);
+        } else {
+          renderTempoPopover();
+        }
+      });
+    });
+    tempoPopoverEl.querySelectorAll('[data-tempo-fn]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var fn = btn.getAttribute('data-tempo-fn');
+        if (fn === 'clear') {
+          tempoEntryDigits = '';
+          renderTempoPopover();
+        } else if (fn === 'back') {
+          tempoEntryDigits = tempoEntryDigits.slice(0, -1);
+          var parsed = parseInt(tempoEntryDigits, 10);
+          if (tempoEntryDigits.length > 0 && parsed >= 10 && parsed <= 999) {
+            applyTempo(parsed, false);
+          } else {
+            renderTempoPopover();
+          }
+        }
+      });
+    });
+  }
+  if (tempoSliderEl) {
+    tempoSliderEl.addEventListener('input', function () {
+      applyTempo(parseInt(tempoSliderEl.value, 10), true);
+    });
+  }
+  if (tempoTapBtn) {
+    tempoTapBtn.addEventListener('click', function () {
+      var now = performance.now();
+      if (tapTimes.length > 0 && (now - tapTimes[tapTimes.length - 1]) > 2000) {
+        tapTimes = [];
+      }
+      tapTimes.push(now);
+      if (tapTimes.length > 5) {
+        tapTimes.shift();
+      }
+      if (tapTimes.length >= 2) {
+        var total = 0;
+        for (var i = 1; i < tapTimes.length; i++) {
+          total += (tapTimes[i] - tapTimes[i - 1]);
+        }
+        var avgMs = total / (tapTimes.length - 1);
+        if (avgMs > 60) {
+          applyTempo(Math.round(60000 / avgMs), true);
+        }
+      }
+    });
+  }
+  if (tempoCloseBtn) {
+    tempoCloseBtn.addEventListener('click', function () { closeTempoPopover(false); });
+  }
+  if (tempoCancelBtn) {
+    tempoCancelBtn.addEventListener('click', function () { closeTempoPopover(true); });
+  }
+  if (tempoDoneBtn) {
+    tempoDoneBtn.addEventListener('click', function () {
+      if (tempoEntryDigits.length > 0) {
+        var parsed = parseInt(tempoEntryDigits, 10);
+        if (!isNaN(parsed)) {
+          applyTempo(parsed, true);
+        }
+      }
+      closeTempoPopover(false);
+    });
+  }
+
   // Initial render
   renderKeyboard();
   bindPianoPointerEvents();
@@ -952,6 +1126,12 @@
       state.metronome = !!payload.metronome;
       state.countIn = !!payload.countIn;
       state.countInBeat = payload.countInBeat || 0;
+      if (typeof payload.tempo === 'number' && payload.tempo >= 10 && payload.tempo <= 999) {
+        state.tempo = Math.round(payload.tempo);
+        if (tempoOpen && tempoEntryDigits.length === 0) {
+          renderTempoPopover();
+        }
+      }
       if (payload.instrumentName) state.instrumentName = payload.instrumentName;
       if (payload.projectName) state.projectName = payload.projectName;
       syncDockControls();
@@ -960,6 +1140,7 @@
       setPianoOpen(!state.pianoOpen);
     },
     setPianoOpen: setPianoOpen,
+    openTempoPopover: openTempoPopover,
     setScale: function (scaleId, mode) {
       if (SCALES[scaleId]) state.scaleId = scaleId;
       if (mode === 'highlight' || mode === 'filter') state.scaleMode = mode;

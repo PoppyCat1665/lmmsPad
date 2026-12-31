@@ -28,6 +28,10 @@
 
 #include "Editor.h"
 #include "TrackContainerView.h"
+#if defined(__EMSCRIPTEN__) || defined(LMMS_TOUCH_UI)
+#include <QPointer>
+#include <vector>
+#endif
 
 class QLabel;
 class QScrollBar;
@@ -38,6 +42,9 @@ namespace lmms
 class IntModel;
 class Song;
 class ComboBoxModel;
+#if defined(__EMSCRIPTEN__) || defined(LMMS_TOUCH_UI)
+class Clip;
+#endif
 
 namespace gui
 {
@@ -45,6 +52,9 @@ namespace gui
 
 class ActionGroup;
 class AutomatableSlider;
+#if defined(__EMSCRIPTEN__) || defined(LMMS_TOUCH_UI)
+class ClipView;
+#endif
 class ComboBox;
 class LcdSpinBox;
 class MeterDialog;
@@ -79,6 +89,13 @@ public:
 
 	TimeLineWidget* timeLine() const { return m_timeLine; }
 	PositionLine* positionLine() const { return m_positionLine; }
+#if defined(__EMSCRIPTEN__) || defined(LMMS_TOUCH_UI)
+	void recordTouchCreatedClip(Clip* clip);
+	void recordTouchClipInteraction(ClipView* cv);
+	void beginTwoFingerTouch(const QPointF& p0, const QPointF& p1, bool allowRollback);
+	void updateTwoFingerTouch(const QPointF& p0, const QPointF& p1);
+	void endTwoFingerTouch();
+#endif
 
 public slots:
 	void scrolled( int new_pos );
@@ -171,10 +188,22 @@ private:
 
 #if defined(__EMSCRIPTEN__) || defined(LMMS_TOUCH_UI)
 	bool event(QEvent* e) override;
+	struct TouchSavedClip
+	{
+		QPointer<Clip> clip;
+		TimePos pos;
+		TimePos len;
+		TimePos offset;
+	};
 	bool m_twoFingerPanning = false;
 	QPointF m_touchLastMidpoint;
 	qreal m_touchLastDistance = 0.0;
+	qreal m_touchHorizAccum = 0.0;
 	qreal m_touchVertAccum = 0.0;
+	bool m_touchCanRollback = false;
+	QPointer<Clip> m_touchCreatedClip;
+	QPointer<ClipView> m_touchActiveClipView;
+	std::vector<TouchSavedClip> m_touchSavedClips;
 #endif
 
 	friend class SongEditorWindow;

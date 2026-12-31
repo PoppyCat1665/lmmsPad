@@ -37,6 +37,7 @@ EM_JS(void, js_lmms_sync_state, (
 	int metronome,
 	int countIn,
 	int countInBeat,
+	int tempo,
 	const char* instrName,
 	const char* projName),
 {
@@ -50,6 +51,7 @@ EM_JS(void, js_lmms_sync_state, (
 			metronome: !!metronome,
 			countIn: !!countIn,
 			countInBeat: countInBeat,
+			tempo: tempo,
 			instrumentName: instrName ? UTF8ToString(instrName) : "",
 			projectName: projName ? UTF8ToString(projName) : ""
 		});
@@ -74,6 +76,21 @@ EM_JS(void, js_lmms_drive_open, (), {
 	if (window.lmmsStudio && typeof window.lmmsStudio.openFromDrive === 'function')
 	{
 		window.lmmsStudio.openFromDrive();
+	}
+});
+
+EM_JS(void, js_lmms_open_tempo_popover, (int bpm), {
+	if (window.lmmsStudio && typeof window.lmmsStudio.openTempoPopover === 'function')
+	{
+		window.lmmsStudio.openTempoPopover(bpm);
+	}
+});
+
+EM_JS(void, js_lmms_set_text_input_active, (int active), {
+	window.__lmmsQtTextInputActive = !!active;
+	if (!active && typeof window.__lmmsClearStraySelection === 'function')
+	{
+		window.__lmmsClearStraySelection();
 	}
 });
 
@@ -113,6 +130,7 @@ void wasmBridgeNotifyState()
 	const int metronome = song->metronome().active() ? 1 : 0;
 	const int countIn = (prw && prw->isCountInEnabled()) ? 1 : 0;
 	const int countInBeat = prw ? prw->countInRemainingBeats() : 0;
+	const int tempo = static_cast<int>(song->getTempo());
 
 	QString instrName;
 	if (prw)
@@ -140,6 +158,7 @@ void wasmBridgeNotifyState()
 		metronome,
 		countIn,
 		countInBeat,
+		tempo,
 		instrUtf8.constData(),
 		projUtf8.constData());
 }
@@ -157,6 +176,16 @@ void wasmBridgeTriggerDriveSave()
 void wasmBridgeTriggerDriveOpen()
 {
 	js_lmms_drive_open();
+}
+
+void wasmBridgeOpenTempoPopover(int bpm)
+{
+	js_lmms_open_tempo_popover(bpm);
+}
+
+void wasmBridgeSetTextInputActive(bool active)
+{
+	js_lmms_set_text_input_active(active ? 1 : 0);
 }
 
 void wasmBridgeClearActiveNotes()
@@ -385,6 +414,24 @@ EMSCRIPTEN_KEEPALIVE
 void lmms_wasm_request_state()
 {
 	if (!lmms::gui::wasmBridgeIsReady()) { return; }
+	lmms::gui::wasmBridgeNotifyState();
+}
+
+EMSCRIPTEN_KEEPALIVE
+void lmms_wasm_set_tempo(int bpm)
+{
+	if (!lmms::gui::wasmBridgeIsReady()) { return; }
+	auto* song = lmms::Engine::getSong();
+	if (!song) { return; }
+	const int clamped = std::clamp(bpm, 10, 999);
+	song->tempoModel().setValue(clamped);
+	if (auto* gui = lmms::gui::getGUI())
+	{
+		if (auto* mw = gui->mainWindow())
+		{
+			mw->syncCompactToolbarState();
+		}
+	}
 	lmms::gui::wasmBridgeNotifyState();
 }
 

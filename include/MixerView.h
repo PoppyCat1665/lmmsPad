@@ -26,6 +26,9 @@
 #define LMMS_GUI_MIXER_VIEW_H
 
 #include <QWidget>
+#if defined(__EMSCRIPTEN__) || defined(LMMS_TOUCH_UI)
+#include <QPointer>
+#endif
 
 #include "MixerChannelView.h"
 #include "ModelView.h"
@@ -39,6 +42,9 @@ class QScrollArea;
 
 namespace lmms
 {
+#if defined(__EMSCRIPTEN__) || defined(LMMS_TOUCH_UI)
+	class AutomatableModel;
+#endif
 	class Mixer;
 }
 
@@ -94,6 +100,13 @@ public:
 	// useful for loading projects
 	void refreshDisplay();
 
+#if defined(__EMSCRIPTEN__) || defined(LMMS_TOUCH_UI)
+	void recordTouchModelPress(AutomatableModel* model);
+	void beginTwoFingerTouch(const QPointF& p0, const QPointF& p1, bool allowRollback);
+	void updateTwoFingerTouch(const QPointF& p0, const QPointF& p1);
+	void endTwoFingerTouch();
+#endif
+
 public slots:
 	int addNewChannel();
 
@@ -118,6 +131,14 @@ private:
 
 	QScrollArea* channelArea;
 	QHBoxLayout* chLayout;
+#if defined(__EMSCRIPTEN__) || defined(LMMS_TOUCH_UI)
+	bool m_twoFingerPanning = false;
+	QPointF m_touchLastMidpoint;
+	qreal m_touchHorizAccum = 0.0;
+	bool m_touchCanRollback = false;
+	QPointer<AutomatableModel> m_touchModel;
+	float m_touchSavedValue = 0.0f;
+#endif
 	QWidget* m_channelAreaWidget;
 	QStackedLayout* m_racksLayout;
 	QWidget* m_racksWidget;

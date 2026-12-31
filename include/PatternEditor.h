@@ -27,10 +27,17 @@
 
 #include "Editor.h"
 #include "TrackContainerView.h"
+#if defined(__EMSCRIPTEN__) || defined(LMMS_TOUCH_UI)
+#include <QPointer>
+#include "Note.h"
+#endif
 
 namespace lmms
 {
 
+#if defined(__EMSCRIPTEN__) || defined(LMMS_TOUCH_UI)
+class MidiClip;
+#endif
 class PatternStore;
 
 namespace gui
@@ -60,6 +67,13 @@ public:
 	//! This is needed because the Pattern Editor does not currently support scrolling or zooming, so if the track header were made too wide, the size of the clips could approach zero.
 	static constexpr int MinPatternWidthPixels = 384;
 
+#if defined(__EMSCRIPTEN__) || defined(LMMS_TOUCH_UI)
+	void recordTouchStepToggle(MidiClip* clip, int step, bool wasPresent, const Note& savedNote);
+	void beginTwoFingerTouch(const QPointF& p0, const QPointF& p1, bool allowRollback);
+	void updateTwoFingerTouch(const QPointF& p0, const QPointF& p1);
+	void endTwoFingerTouch();
+#endif
+
 public slots:
 	void addSteps();
 	void cloneSteps();
@@ -80,6 +94,13 @@ private:
 	bool event(QEvent* e) override;
 	bool m_twoFingerPanning = false;
 	QPointF m_touchLastMidpoint;
+	qreal m_touchHorizAccum = 0.0;
+	qreal m_touchVertAccum = 0.0;
+	bool m_touchCanRollback = false;
+	QPointer<MidiClip> m_touchStepClip;
+	int m_touchStepIndex = -1;
+	bool m_touchStepWasPresent = false;
+	Note m_touchSavedStepNote;
 #endif
 	PatternStore* m_ps;
 	TimeLineWidget* m_timeLine;

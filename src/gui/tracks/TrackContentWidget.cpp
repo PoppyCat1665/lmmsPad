@@ -521,7 +521,15 @@ void TrackContentWidget::mousePressEvent( QMouseEvent * me )
 		getTrack()->addJournalCheckPoint();
 		const float snapSize = getGUI()->songEditor()->m_editor->getSnapSize();
 		const TimePos timePos = TimePos(getPosition(pos.x())).quantize(snapSize, true);
-		getTrack()->createClip(timePos);
+		Clip* created = getTrack()->createClip(timePos);
+#if defined(__EMSCRIPTEN__) || defined(LMMS_TOUCH_UI)
+		if (auto* se = getGUI()->songEditor(); se && se->m_editor)
+		{
+			se->m_editor->recordTouchCreatedClip(created);
+		}
+#else
+		Q_UNUSED(created);
+#endif
 	}
 }
 

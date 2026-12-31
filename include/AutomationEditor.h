@@ -27,6 +27,9 @@
 #define LMMS_GUI_AUTOMATION_EDITOR_H
 
 #include <QWidget>
+#if defined(__EMSCRIPTEN__) || defined(LMMS_TOUCH_UI)
+#include <QPointer>
+#endif
 #include <array>
 
 #include "AutomationClip.h"
@@ -101,6 +104,12 @@ public:
 		DrawOutValues,
 		EditTangents
 	};
+
+#if defined(__EMSCRIPTEN__) || defined(LMMS_TOUCH_UI)
+	void beginTwoFingerTouch(const QPointF& p0, const QPointF& p1, bool allowRollback);
+	void updateTwoFingerTouch(const QPointF& p0, const QPointF& p1);
+	void endTwoFingerTouch();
+#endif
 
 public slots:
 	void update();
@@ -310,12 +319,18 @@ private:
 	QPointF m_touchLastMidpoint;
 	qreal m_touchLastDistX = 0.0;
 	qreal m_touchLastDistY = 0.0;
+	qreal m_touchHorizAccum = 0.0;
+	qreal m_touchVertAccum = 0.0;
 	QPointF m_touchStartPos;
 	bool m_touchLongPressFired = false;
 	bool m_holdEraseActive = false;
 	bool m_activePointerIsPen = false;
 	EditMode m_preHoldEditMode = EditMode::Draw;
 	QTimer* m_touchLongPressTimer = nullptr;
+	QPointer<AutomationClip> m_touchRollbackClip;
+	timeMap m_touchSavedTimeMap;
+	bool m_touchCanRollback = false;
+	bool m_touchHasOverrideCursor = false;
 #endif
 
 	friend class AutomationEditorWindow;

@@ -30,6 +30,10 @@
 #include <QWidget>
 
 #include <vector>
+#if defined(__EMSCRIPTEN__) || defined(LMMS_TOUCH_UI)
+#include <QPointer>
+#include <optional>
+#endif
 
 #include "Editor.h"
 #include "ComboBoxModel.h"
@@ -178,6 +182,9 @@ public:
 	void beginRecordAccompanyNow();
 	void cancelCountIn();
 	void handleLiveNoteTriggerForRecordSnap();
+	void beginTwoFingerTouch(const QPointF& p0, const QPointF& p1, bool allowRollback);
+	void updateTwoFingerTouch(const QPointF& p0, const QPointF& p1);
+	void endTwoFingerTouch();
 #endif
 
 protected:
@@ -546,10 +553,19 @@ private:
 	StepRecorder m_stepRecorder;
 
 #if defined(__EMSCRIPTEN__) || defined(LMMS_TOUCH_UI)
+	struct TouchSavedNote
+	{
+		Note* note = nullptr;
+		TimePos pos;
+		int key = 0;
+		TimePos length;
+		bool selected = false;
+	};
 	bool m_twoFingerPanning = false;
 	QPointF m_touchLastMidpoint;
 	qreal m_touchLastDistX = 0.0;
 	qreal m_touchLastDistY = 0.0;
+	qreal m_touchHorizAccum = 0.0;
 	qreal m_touchVertAccum = 0.0;
 	QPointF m_touchStartPos;
 	bool m_touchLongPressFired = false;
@@ -557,6 +573,12 @@ private:
 	bool m_activePointerIsPen = false;
 	EditMode m_preHoldEditMode = EditMode::Draw;
 	QTimer* m_touchLongPressTimer = nullptr;
+	bool m_touchCanRollback = false;
+	bool m_touchHadExistingMove = false;
+	QPointer<MidiClip> m_touchRollbackClip;
+	std::vector<Note*> m_touchCreatedNotes;
+	std::vector<TouchSavedNote> m_touchSavedNotes;
+	std::optional<Note> m_touchErasedNote;
 
 	bool m_recordSnapEnabled = false;
 	int m_recordSnapDiv = 16;
@@ -659,6 +681,7 @@ public:
 	void beginRecordAccompanyNow();
 	void cancelCountIn();
 	void handleLiveNoteTriggerForRecordSnap();
+	PianoRoll* currentEditor() const { return m_editor; }
 #endif
 
 	/*! \brief Resets settings to default when e.g. creating a new project */
