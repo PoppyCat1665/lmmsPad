@@ -630,9 +630,9 @@ void SongEditor::recordTouchClipInteraction(ClipView* cv)
 void SongEditor::beginTwoFingerTouch(const QPointF& p0, const QPointF& p1, bool allowRollback)
 {
 	m_selectRegion = false;
-	if (m_rubberBand)
+	if (auto* rb = rubberBand())
 	{
-		m_rubberBand->hide();
+		rb->hide();
 	}
 	if (m_touchActiveClipView)
 	{

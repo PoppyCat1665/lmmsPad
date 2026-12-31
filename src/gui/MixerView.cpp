@@ -196,7 +196,7 @@ void MixerView::recordTouchModelPress(AutomatableModel* model)
 	m_touchModel = model;
 	if (model)
 	{
-		m_touchSavedValue = model->value();
+		m_touchSavedValue = model->value<float>();
 		m_touchCanRollback = true;
 	}
 	else
