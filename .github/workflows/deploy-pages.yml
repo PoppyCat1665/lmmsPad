@@ -67,7 +67,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: build-wasm/deps
-          key: wasm-deps-${{ env.EMSDK_VERSION }}-fftw3.3.10-sr0.2.2-ogg1.3.5-vorbis1.3.7-flac1.4.3-sf1.2.2
+          key: wasm-deps-${{ env.EMSDK_VERSION }}-fftw3.3.10-sr0.2.2-ogg1.3.5-vorbis1.3.7-flac1.4.3-opus1.5.2-sf1.2.2
 
       - name: Build LMMS WebAssembly bundle
         env:

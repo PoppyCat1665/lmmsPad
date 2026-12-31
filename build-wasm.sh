@@ -17,6 +17,7 @@ SAMPLERATE_VERSION="${SAMPLERATE_VERSION:-0.2.2}"
 OGG_VERSION="${OGG_VERSION:-1.3.5}"
 VORBIS_VERSION="${VORBIS_VERSION:-1.3.7}"
 FLAC_VERSION="${FLAC_VERSION:-1.4.3}"
+OPUS_VERSION="${OPUS_VERSION:-1.5.2}"
 SNDFILE_VERSION="${SNDFILE_VERSION:-1.2.2}"
 
 if ! command -v emcmake >/dev/null 2>&1; then
@@ -150,7 +151,26 @@ if [[ ! -f "${DEPS_PREFIX}/lib/libFLAC.a" ]]; then
   cmake --install "${BUILD_DIR}/dep-flac"
 fi
 
-# 4. Cross-compile libsndfile (static build with WAV/FLAC/OGG/Vorbis, no MPEG)
+# 3d. Cross-compile libopus (static, C only — required by libsndfile 1.2.2 when ENABLE_EXTERNAL_LIBS=ON)
+if [[ ! -f "${DEPS_PREFIX}/lib/libopus.a" ]]; then
+  echo "==> Building libopus ${OPUS_VERSION} for WebAssembly..."
+  fetch_and_extract "opus-${OPUS_VERSION}" \
+    "https://github.com/xiph/opus/releases/download/v${OPUS_VERSION}/opus-${OPUS_VERSION}.tar.gz"
+  emcmake cmake -S "${DEPS_SRC}/opus-${OPUS_VERSION}" -B "${BUILD_DIR}/dep-opus" -G Ninja \
+    -DCMAKE_BUILD_TYPE=Release \
+    -DCMAKE_INSTALL_PREFIX="${DEPS_PREFIX}" \
+    -DOPUS_BUILD_SHARED_LIBRARY=OFF \
+    -DOPUS_BUILD_TESTING=OFF \
+    -DOPUS_BUILD_PROGRAMS=OFF \
+    -DOPUS_DISABLE_INTRINSICS=ON \
+    -DOPUS_STACK_PROTECTOR=OFF \
+    -DOPUS_INSTALL_CMAKE_CONFIG_MODULE=ON \
+    -DOPUS_INSTALL_PKG_CONFIG_MODULE=ON
+  cmake --build "${BUILD_DIR}/dep-opus" -j"${JOBS}"
+  cmake --install "${BUILD_DIR}/dep-opus"
+fi
+
+# 4. Cross-compile libsndfile (static build with WAV/FLAC/OGG/Vorbis/Opus, no MPEG)
 if [[ ! -f "${DEPS_PREFIX}/lib/libsndfile.a" ]]; then
   echo "==> Building libsndfile ${SNDFILE_VERSION} for WebAssembly..."
   fetch_and_extract "libsndfile-${SNDFILE_VERSION}" \
