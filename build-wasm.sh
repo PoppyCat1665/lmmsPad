@@ -14,6 +14,9 @@ QT6_HOST_PATH="${QT6_HOST_PATH:-}"
 
 FFTW_VERSION="${FFTW_VERSION:-3.3.10}"
 SAMPLERATE_VERSION="${SAMPLERATE_VERSION:-0.2.2}"
+OGG_VERSION="${OGG_VERSION:-1.3.5}"
+VORBIS_VERSION="${VORBIS_VERSION:-1.3.7}"
+FLAC_VERSION="${FLAC_VERSION:-1.4.3}"
 SNDFILE_VERSION="${SNDFILE_VERSION:-1.2.2}"
 
 if ! command -v emcmake >/dev/null 2>&1; then
@@ -82,7 +85,72 @@ if [[ ! -f "${DEPS_PREFIX}/lib/libsamplerate.a" ]]; then
   cmake --install "${BUILD_DIR}/dep-samplerate"
 fi
 
-# 3. Cross-compile libsndfile (minimal static build: WAV/FLAC, no external codecs)
+# 3a. Cross-compile libogg (static)
+if [[ ! -f "${DEPS_PREFIX}/lib/libogg.a" ]]; then
+  echo "==> Building libogg ${OGG_VERSION} for WebAssembly..."
+  fetch_and_extract "libogg-${OGG_VERSION}" \
+    "https://github.com/xiph/ogg/releases/download/v${OGG_VERSION}/libogg-${OGG_VERSION}.tar.gz"
+  emcmake cmake -S "${DEPS_SRC}/libogg-${OGG_VERSION}" -B "${BUILD_DIR}/dep-ogg" -G Ninja \
+    -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
+    -DCMAKE_BUILD_TYPE=Release \
+    -DCMAKE_INSTALL_PREFIX="${DEPS_PREFIX}" \
+    -DBUILD_SHARED_LIBS=OFF \
+    -DBUILD_TESTING=OFF \
+    -DINSTALL_DOCS=OFF \
+    -DINSTALL_CMAKE_PACKAGE_MODULE=ON
+  cmake --build "${BUILD_DIR}/dep-ogg" -j"${JOBS}"
+  cmake --install "${BUILD_DIR}/dep-ogg"
+fi
+
+# 3b. Cross-compile libvorbis (static)
+if [[ ! -f "${DEPS_PREFIX}/lib/libvorbis.a" ]]; then
+  echo "==> Building libvorbis ${VORBIS_VERSION} for WebAssembly..."
+  fetch_and_extract "libvorbis-${VORBIS_VERSION}" \
+    "https://github.com/xiph/vorbis/releases/download/v${VORBIS_VERSION}/libvorbis-${VORBIS_VERSION}.tar.gz"
+  emcmake cmake -S "${DEPS_SRC}/libvorbis-${VORBIS_VERSION}" -B "${BUILD_DIR}/dep-vorbis" -G Ninja \
+    -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
+    -DCMAKE_BUILD_TYPE=Release \
+    -DCMAKE_INSTALL_PREFIX="${DEPS_PREFIX}" \
+    -DCMAKE_PREFIX_PATH="${DEPS_PREFIX}" \
+    -DCMAKE_FIND_ROOT_PATH="${DEPS_PREFIX}" \
+    -DCMAKE_FIND_ROOT_PATH_MODE_PACKAGE=BOTH \
+    -DCMAKE_FIND_ROOT_PATH_MODE_INCLUDE=BOTH \
+    -DCMAKE_FIND_ROOT_PATH_MODE_LIBRARY=BOTH \
+    -DBUILD_SHARED_LIBS=OFF
+  cmake --build "${BUILD_DIR}/dep-vorbis" -j"${JOBS}"
+  cmake --install "${BUILD_DIR}/dep-vorbis"
+fi
+
+# 3c. Cross-compile libflac (static, C only)
+if [[ ! -f "${DEPS_PREFIX}/lib/libFLAC.a" ]]; then
+  echo "==> Building libflac ${FLAC_VERSION} for WebAssembly..."
+  fetch_and_extract "flac-${FLAC_VERSION}" \
+    "https://github.com/xiph/flac/archive/refs/tags/${FLAC_VERSION}.tar.gz"
+  emcmake cmake -S "${DEPS_SRC}/flac-${FLAC_VERSION}" -B "${BUILD_DIR}/dep-flac" -G Ninja \
+    -DCMAKE_BUILD_TYPE=Release \
+    -DCMAKE_INSTALL_PREFIX="${DEPS_PREFIX}" \
+    -DCMAKE_PREFIX_PATH="${DEPS_PREFIX}" \
+    -DCMAKE_FIND_ROOT_PATH="${DEPS_PREFIX}" \
+    -DCMAKE_FIND_ROOT_PATH_MODE_PACKAGE=BOTH \
+    -DCMAKE_FIND_ROOT_PATH_MODE_INCLUDE=BOTH \
+    -DCMAKE_FIND_ROOT_PATH_MODE_LIBRARY=BOTH \
+    -DBUILD_SHARED_LIBS=OFF \
+    -DBUILD_CXXLIBS=OFF \
+    -DBUILD_PROGRAMS=OFF \
+    -DBUILD_EXAMPLES=OFF \
+    -DBUILD_TESTING=OFF \
+    -DBUILD_DOCS=OFF \
+    -DINSTALL_MANPAGES=OFF \
+    -DWITH_OGG=ON \
+    -DWITH_ASM=OFF \
+    -DENABLE_MULTITHREADING=OFF \
+    -DWITH_STACK_PROTECTOR=OFF \
+    -DWITH_FORTIFY_SOURCE=OFF
+  cmake --build "${BUILD_DIR}/dep-flac" -j"${JOBS}"
+  cmake --install "${BUILD_DIR}/dep-flac"
+fi
+
+# 4. Cross-compile libsndfile (static build with WAV/FLAC/OGG/Vorbis, no MPEG)
 if [[ ! -f "${DEPS_PREFIX}/lib/libsndfile.a" ]]; then
   echo "==> Building libsndfile ${SNDFILE_VERSION} for WebAssembly..."
   fetch_and_extract "libsndfile-${SNDFILE_VERSION}" \
@@ -90,30 +158,58 @@ if [[ ! -f "${DEPS_PREFIX}/lib/libsndfile.a" ]]; then
   emcmake cmake -S "${DEPS_SRC}/libsndfile-${SNDFILE_VERSION}" -B "${BUILD_DIR}/dep-sndfile" -G Ninja \
     -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_INSTALL_PREFIX="${DEPS_PREFIX}" \
+    -DCMAKE_PREFIX_PATH="${DEPS_PREFIX}" \
+    -DCMAKE_FIND_ROOT_PATH="${DEPS_PREFIX}" \
+    -DCMAKE_FIND_ROOT_PATH_MODE_PACKAGE=BOTH \
+    -DCMAKE_FIND_ROOT_PATH_MODE_INCLUDE=BOTH \
+    -DCMAKE_FIND_ROOT_PATH_MODE_LIBRARY=BOTH \
     -DBUILD_SHARED_LIBS=OFF \
     -DBUILD_PROGRAMS=OFF \
     -DBUILD_EXAMPLES=OFF \
     -DBUILD_TESTING=OFF \
-    -DENABLE_EXTERNAL_LIBS=OFF \
+    -DENABLE_EXTERNAL_LIBS=ON \
     -DENABLE_MPEG=OFF
   cmake --build "${BUILD_DIR}/dep-sndfile" -j"${JOBS}"
   cmake --install "${BUILD_DIR}/dep-sndfile"
 fi
 
-# 4. Stage minimal runtime assets for Emscripten --preload-file
-echo "==> Staging minimal assets into ${DATA_STAGE}..."
+# 5. Stage default LMMS runtime assets (all factory samples + presets for enabled synths)
+echo "==> Staging default LMMS sound library into ${DATA_STAGE}..."
 rm -rf "${DATA_STAGE}"
-mkdir -p "${DATA_STAGE}/themes" "${DATA_STAGE}/presets" "${DATA_STAGE}/wavetables" "${DATA_STAGE}/projects/templates"
+mkdir -p "${DATA_STAGE}/themes" "${DATA_STAGE}/presets" "${DATA_STAGE}/samples" "${DATA_STAGE}/wavetables" "${DATA_STAGE}/projects/templates"
 cp -R "${ROOT_DIR}/data/themes/default" "${DATA_STAGE}/themes/default"
-if [[ -d "${ROOT_DIR}/data/presets/TripleOscillator" ]]; then
-  cp -R "${ROOT_DIR}/data/presets/TripleOscillator" "${DATA_STAGE}/presets/TripleOscillator"
-fi
+
+for sample_entry in "${ROOT_DIR}/data/samples"/*; do
+  name="$(basename "${sample_entry}")"
+  [[ "${name}" == "CMakeLists.txt" ]] && continue
+  cp -R "${sample_entry}" "${DATA_STAGE}/samples/${name}"
+done
+
+for preset_dir in \
+  AudioFileProcessor \
+  BitInvader \
+  Kicker \
+  LB302 \
+  Monstro \
+  Nescaline \
+  OpulenZ \
+  Organic \
+  TripleOscillator \
+  Vibed \
+  Watsyn; do
+  if [[ -d "${ROOT_DIR}/data/presets/${preset_dir}" ]]; then
+    cp -R "${ROOT_DIR}/data/presets/${preset_dir}" "${DATA_STAGE}/presets/${preset_dir}"
+  fi
+done
+
 cp "${ROOT_DIR}"/data/wavetables/*.bin "${DATA_STAGE}/wavetables/"
 if [[ -f "${ROOT_DIR}/data/projects/templates/default.mpt" ]]; then
   cp "${ROOT_DIR}/data/projects/templates/default.mpt" "${DATA_STAGE}/projects/templates/"
 fi
 
-# 5. Configure and build LMMS for WebAssembly (single-threaded + SDL2 + minimal plugins)
+WASM_PLUGINS="AudioFileProcessor BitInvader FreeBoy Kicker Lb302 Monstro Nes OpulenZ Organic Sfxr TripleOscillator Vibed Watsyn Amplifier BassBooster Bitcrush Compressor CrossoverEQ Delay Dispersion DualFilter DynamicsProcessor Eq Flanger MultitapEcho PeakControllerEffect ReverbSC StereoEnhancer StereoMatrix WaveShaper"
+
+# 6. Configure and build LMMS for WebAssembly (single-threaded + SDL2 + full pure-C++ plugins)
 echo "==> Configuring LMMS for WebAssembly..."
 emcmake cmake -S "${ROOT_DIR}" -B "${BUILD_DIR}" -G Ninja \
   -DCMAKE_BUILD_TYPE=Release \
@@ -127,7 +223,8 @@ emcmake cmake -S "${ROOT_DIR}" -B "${BUILD_DIR}" -G Ninja \
   -DQT_HOST_PATH_CMAKE_DIR="${QT6_HOST_PATH}/lib/cmake" \
   -DLMMS_WASM_PRELOAD_DIR="${DATA_STAGE}" \
   -DWANT_QT6=ON \
-  -DLMMS_MINIMAL=ON \
+  -DLMMS_MINIMAL=OFF \
+  -DPLUGIN_LIST="${WASM_PLUGINS}" \
   -DWANT_SDL=ON \
   -DWANT_ALSA=OFF \
   -DWANT_JACK=OFF \
@@ -152,7 +249,8 @@ emcmake cmake -S "${ROOT_DIR}" -B "${BUILD_DIR}" -G Ninja \
   -DWANT_SID=OFF \
   -DWANT_STK=OFF \
   -DWANT_MP3LAME=OFF \
-  -DWANT_OGGVORBIS=OFF \
+  -DWANT_OGGVORBIS=ON \
+  -DVorbis_VERSION="${VORBIS_VERSION}" \
   -DBUILD_TESTING=OFF \
   -DTARGET_UARCH=none
 

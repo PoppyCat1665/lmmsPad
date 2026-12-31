@@ -883,7 +883,7 @@
 <body>
   <div id="loading-overlay">
     <div class="logo-title">LMMS</div>
-    <div id="status-text">Loading WebAssembly (~19 MB)…</div>
+    <div id="status-text">Loading LMMS Studio…</div>
     <div class="progress-track">
       <div id="progress-bar"></div>
     </div>
@@ -1366,7 +1366,7 @@
         if (typeof window.Module === 'function') {
           started = true;
           clearInterval(pollTimer);
-          statusEl.textContent = 'Loading WebAssembly (~19 MB)…';
+          statusEl.textContent = 'Loading LMMS Studio…';
           Promise.resolve(window.Module(lmmsConfig)).then(function (instance) {
             window.lmmsModule = instance;
             if (window.lmmsStudio && typeof window.lmmsStudio.attachModule === 'function') {
