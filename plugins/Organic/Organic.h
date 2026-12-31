@@ -80,7 +80,7 @@ const QString WAVEFORM_NAMES[6] = {
 	
 const float CENT = 1.0f / 1200.0f;
 
-class OscillatorObject : public Model
+class OrganicOscillatorObject : public Model
 {
 	Q_OBJECT
 private:
@@ -101,8 +101,8 @@ private:
 	float m_phaseOffsetLeft;
 	float m_phaseOffsetRight;
 
-	OscillatorObject( Model * _parent, int _index );
-	~OscillatorObject() override = default;
+	OrganicOscillatorObject( Model * _parent, int _index );
+	~OrganicOscillatorObject() override = default;
 
 	friend class OrganicInstrument;
 	friend class gui::OrganicInstrumentView;
@@ -151,7 +151,7 @@ private:
 
 	int m_numOscillators;
 
-	OscillatorObject ** m_osc;
+	OrganicOscillatorObject ** m_osc;
 
 	struct oscPtr
 	{

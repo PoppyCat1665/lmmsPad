@@ -81,10 +81,10 @@ OrganicInstrument::OrganicInstrument( InstrumentTrack * _instrument_track ) :
 {
 	m_numOscillators = NUM_OSCILLATORS;
 
-	m_osc = new OscillatorObject*[ m_numOscillators ];
+	m_osc = new OrganicOscillatorObject*[ m_numOscillators ];
 	for (int i=0; i < m_numOscillators; i++)
 	{
-		m_osc[i] = new OscillatorObject( this, i );
+		m_osc[i] = new OrganicOscillatorObject( this, i );
 		m_osc[i]->m_numOscillators = m_numOscillators;
 
 		// Connect events
@@ -530,7 +530,7 @@ void OrganicInstrumentView::updateKnobHint()
 } // namespace gui
 
 
-OscillatorObject::OscillatorObject( Model * _parent, int _index ) :
+OrganicOscillatorObject::OrganicOscillatorObject( Model * _parent, int _index ) :
 	Model( _parent ),
 	m_waveShape( static_cast<int>(Oscillator::WaveShape::Sine), 0, Oscillator::NumWaveShapes-1, this ),
 	m_oscModel( 0.0f, 0.0f, 5.0f, 1.0f,
@@ -549,7 +549,7 @@ OscillatorObject::OscillatorObject( Model * _parent, int _index ) :
 
 
 
-void OscillatorObject::oscButtonChanged()
+void OrganicOscillatorObject::oscButtonChanged()
 {
 
 	static auto shapes = std::array
@@ -569,7 +569,7 @@ void OscillatorObject::oscButtonChanged()
 
 
 
-void OscillatorObject::updateVolume()
+void OrganicOscillatorObject::updateVolume()
 {
 	m_volumeLeft = ( 1.0f - m_panModel.value() / (float)PanningRight )
 			* m_volModel.value() / m_numOscillators / 100.0f;
@@ -580,7 +580,7 @@ void OscillatorObject::updateVolume()
 
 
 
-void OscillatorObject::updateDetuning()
+void OrganicOscillatorObject::updateDetuning()
 {
 	const auto harmonic = OrganicInstrument::s_harmonics[static_cast<int>(m_harmModel.value())];
 	const auto sr = Engine::audioEngine()->outputSampleRate();
